@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EBT Quest - Cek pengaturan</title>
+<style>
+  body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:0 auto;padding:16px;color:#12323B;background:#EAF6F7}
+  h1{margin:.2em 0}h2{margin-top:1.4em}
+  p{margin:.3em 0}.ok{color:#14733d;font-weight:600}.bad{color:#b8351f;font-weight:600}.mut{color:#557880;font-size:.9rem}
+  button,input{font:inherit;padding:10px;border-radius:10px;border:2px solid #c5dde1;margin:4px 0;box-sizing:border-box}
+  input{width:100%}button{background:#157C92;color:#fff;border:0;font-weight:600;cursor:pointer}
+  button:disabled{opacity:.5}
+</style>
+</head>
+<body>
+<h1>Cek pengaturan EBT Quest</h1>
+<p class="mut">Halaman ini menguji apakah GitHub Pages, config.js, dan Supabase sudah tersambung. Tidak ada data peserta yang diubah, kecuali pemain uji yang langsung dihapus lagi.</p>
+<div id="out"></div>
+
+<h2>Uji pendaftaran dan login pemain</h2>
+<p class="mut">Membuat pemain bernama zz-uji-xxxx, login, lalu menghapusnya.</p>
+<button id="b1" disabled>Jalankan uji pemain</button>
+<div id="out1"></div>
+
+<h2>Uji login Host</h2>
+<p class="mut">Pakai email dan password akun Host yang Anda buat di dasbor Supabase.</p>
+<input id="he" type="email" placeholder="Email Host" autocomplete="username">
+<input id="hp" type="password" placeholder="Password Host" autocomplete="current-password">
+<button id="b2" disabled>Uji login Host</button>
+<div id="out2"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+(function(){
+  var C = window.EBT_CONFIG || {};
+  function log(box, ok, text, detail){
+    var p = document.createElement('p');
+    p.className = ok ? 'ok' : 'bad';
+    p.textContent = (ok ? 'OK    ' : 'GAGAL ') + text + (detail ? ' - ' + detail : '');
+    document.getElementById(box).appendChild(p);
+    return ok;
+  }
+  function msg(e){ return e && (e.message || e.error_description || JSON.stringify(e)) || ''; }
+  function client(){ return window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, {auth:{persistSession:false,autoRefreshToken:false}}); }
+  async function emailFor(name){
+    var d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name.trim().toLowerCase()));
+    var h = Array.from(new Uint8Array(d)).map(function(b){return b.toString(16).padStart(2,'0');}).join('').slice(0,32);
+    return 'p' + h + '@' + (C.EMAIL_DOMAIN || 'ebt-quest.app');
+  }
+
+  var filled = C.SUPABASE_URL && C.SUPABASE_ANON_KEY && !/ISI-DENGAN/.test(C.SUPABASE_URL + C.SUPABASE_ANON_KEY);
+  if (!log('out', !!filled, 'config.js terisi', filled ? '' : 'isi SUPABASE_URL dan SUPABASE_ANON_KEY lalu simpan ke GitHub')) return;
+  if (!window.supabase) { log('out', false, 'Library Supabase gagal dimuat', 'periksa koneksi internet'); return; }
+
+  async function basic(){
+    var sb = client();
+    var r = await sb.rpc('touch_keep_alive');
+    log('out', !r.error, 'Terhubung ke database dan fungsi keep-alive', r.error ? msg(r.error) + ' (sudah menjalankan 01_foundation.sql?)' : 'cap waktu ' + r.data);
+    var c = await sb.from('players').select('id', {count:'exact', head:true});
+    log('out', !c.error, 'Tabel players bisa dibaca', c.error ? msg(c.error) : 'jumlah pemain: ' + c.count);
+    await new Promise(function(done){
+      var finished = false;
+      var timer = setTimeout(function(){ if(!finished){ finished = true; log('out', false, 'Realtime tidak tersambung dalam 10 detik'); done(); } }, 10000);
+      sb.channel('cek').on('postgres_changes', {event:'*', schema:'public', table:'players'}, function(){})
+        .subscribe(function(status){
+          if (finished) return;
+          if (status === 'SUBSCRIBED') { finished = true; clearTimeout(timer); log('out', true, 'Realtime tersambung'); sb.removeAllChannels(); done(); }
+          else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { finished = true; clearTimeout(timer); log('out', false, 'Realtime gagal', status); done(); }
+        });
+    });
+    document.getElementById('b1').disabled = false;
+    document.getElementById('b2').disabled = false;
+  }
+
+  document.getElementById('b1').onclick = async function(){
+    var b = this; b.disabled = true;
+    document.getElementById('out1').innerHTML = '';
+    var name = 'zz-uji-' + Math.random().toString(36).slice(2, 8), pw = '12345678901';
+    var sb = client(), email = await emailFor(name);
+    try {
+      var su = await sb.auth.signUp({email: email, password: pw});
+      if (su.error) { log('out1', false, 'Daftar akun', msg(su.error) + ' (coba ganti EMAIL_DOMAIN di config.js)'); return; }
+      if (!su.data.session) { log('out1', false, 'Daftar akun', 'belum ada sesi: matikan "Confirm email" di Authentication > Providers > Email'); return; }
+      log('out1', true, 'Daftar akun (tanpa konfirmasi email)');
+      var uid = su.data.user.id;
+      var ip = await sb.from('players').insert({id: uid, name: name, avatar: {g: 0}});
+      if (!log('out1', !ip.error, 'Menyimpan data pemain', msg(ip.error))) return;
+      var pp = await sb.from('player_private').insert({id: uid, real_name: 'Pemain Uji'});
+      if (!log('out1', !pp.error, 'Menyimpan data pribadi', msg(pp.error))) return;
+      var rd = await sb.from('player_private').select('real_name');
+      log('out1', !rd.error && rd.data.length === 1, 'Hanya bisa membaca data pribadi sendiri', msg(rd.error) || ('baris terbaca: ' + (rd.data || []).length));
+      var up = await sb.from('players').update({score: 999}).eq('id', uid).select();
+      log('out1', !up.error && up.data.length === 0, 'Pemain TIDAK bisa mengubah skornya sendiri', msg(up.error) || ('baris berubah: ' + (up.data || []).length));
+      await sb.auth.signOut();
+      var li = await sb.auth.signInWithPassword({email: email, password: pw});
+      log('out1', !li.error, 'Login dengan nama player dan password', msg(li.error));
+      var dl = await sb.rpc('delete_me');
+      log('out1', !dl.error, 'Pemain uji dihapus', msg(dl.error));
+    } catch (e) { log('out1', false, 'Kesalahan tak terduga', msg(e)); }
+    finally { try { await sb.auth.signOut(); } catch (e) {} b.disabled = false; }
+  };
+
+  document.getElementById('b2').onclick = async function(){
+    var b = this; b.disabled = true;
+    document.getElementById('out2').innerHTML = '';
+    var sb = client();
+    try {
+      var li = await sb.auth.signInWithPassword({email: document.getElementById('he').value.trim(), password: document.getElementById('hp').value});
+      if (!log('out2', !li.error, 'Login Host', msg(li.error))) return;
+      var h = await sb.rpc('is_host');
+      log('out2', !h.error && h.data === true, 'Akun dikenali sebagai Host oleh database', h.error ? msg(h.error) : (h.data === true ? '' : 'jalankan perintah SQL penetapan Host di README, lalu coba lagi'));
+    } catch (e) { log('out2', false, 'Kesalahan tak terduga', msg(e)); }
+    finally { try { await sb.auth.signOut(); } catch (e) {} b.disabled = false; }
+  };
+
+  basic().catch(function(e){ log('out', false, 'Kesalahan tak terduga', msg(e)); });
+})();
+</script>
+</body>
+</html>
