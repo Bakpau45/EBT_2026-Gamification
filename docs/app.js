@@ -233,10 +233,11 @@ const getStatusBadge=(i, n) => {
   const al = D.settings ? D.settings.almost_losers : 1;
   const l = D.settings ? D.settings.losers : 5;
   
+  // Perbaikan Logika: Prioritaskan Menang dan Kalah agar tidak tumpang tindih
   if(i < w) return `<span class="b">🏆 Menang</span>`;
+  if(i >= n - l) return `<span class="b" style="background:#333;color:#fff">💀 Kalah</span>`;
   if(i < w + aw) return `<span class="b" style="background:var(--pool);color:var(--on)">🤤 Hampir Menang</span>`;
   if(i >= n - l - al && i < n - l) return `<span class="b" style="background:var(--coral);color:var(--on)">😰 Hampir Kalah</span>`;
-  if(i >= n - l) return `<span class="b" style="background:#333;color:#fff">💀 Kalah</span>`;
   return '';
 };
 const rank=(L,m2)=>{
@@ -355,7 +356,6 @@ function playerView(){
   else if(pv==='vocab') content = vocabView();
   else content = q;
 
-  // Calculate status
   const n = D.players.length;
   const w = D.settings ? D.settings.winners : 3;
   const aw = D.settings ? D.settings.almost_winners : 1;
@@ -364,30 +364,32 @@ function playerView(){
   
   let statusLabel = null;
   if (i < w) statusLabel = 'Menang';
+  else if (i >= n - l) statusLabel = 'Kalah';
   else if (i < w + aw) statusLabel = 'Hampir menang';
   else if (i >= n - l - al && i < n - l) statusLabel = 'Hampir kalah';
-  else if (i >= n - l) statusLabel = 'Kalah';
   
   const avatarExpr = tgl && statusLabel ? MD[statusLabel] : null;
 
   return (n0&&n0.id>seen?`<div class="toast" role="status">${esc(n0.message)} <button class="s" onclick="A.ok()">Tutup</button></div>`:'')+
     card(`
-      <div class="row" style="margin-bottom: 8px;">
-        <button class="s" onclick="A.out()">Log out</button>
-        <div style="text-align:right">
-          <div style="font-weight:bold;font-size:1.2rem;line-height:1;">#${i+1}</div>
-          <div class="mut">poin: ${u.score}</div>
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
+        <button class="s" style="margin:0; padding:4px 10px; font-size:0.8rem;" onclick="A.out()">Log out</button>
+        <div style="text-align:right;">
+          <div style="font-weight:bold; font-size:1.25rem; line-height:1;">#${i+1}</div>
+          <div class="mut" style="font-size:0.85rem; margin-top:2px;">poin: ${u.score}</div>
         </div>
       </div>
-      <div style="display:flex; gap:12px; align-items:center;">
-        <div style="text-align:center;">
+      <div style="display:flex; align-items:center; gap:16px;">
+        <div style="display:flex; flex-direction:column; align-items:center; gap:6px;">
           ${avatar(u.avatar, avatarExpr, 80)}
-          <button class="s" style="margin-top:4px; padding:2px 6px; font-size:0.7rem;" onclick="A.tgExpr()">Ubah Ekspresi</button>
+          <button class="s" style="margin:0; padding:2px 8px; font-size:0.7rem; white-space:nowrap; border-radius:12px;" onclick="A.tgExpr()">
+            Ekspresi: ${tgl ? 'Status' : 'Awal'}
+          </button>
         </div>
-        <div style="flex:1;">
-          <div style="font-weight:bold; font-size:1.1rem; margin-bottom:4px;">${esc(u.name)}</div>
+        <div style="display:flex; flex-direction:column; justify-content:center; gap:6px; flex:1;">
+          <div style="font-weight:bold; font-size:1.25rem; line-height:1;">${esc(u.name)}</div>
           <div>${getStatusBadge(i, n)}</div>
-          ${u.team?`<div style="margin-top:4px"><span class="b">Tim ${u.team}</span></div>`:''}
+          ${u.team ? `<div><span class="b">Tim ${u.team}</span></div>` : ''}
         </div>
       </div>
     `)+
