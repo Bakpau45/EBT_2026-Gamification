@@ -1,20 +1,91 @@
 const C=window.EBT_CONFIG||{};
 if(!C.SUPABASE_URL||/ISI-DENGAN/.test(C.SUPABASE_URL+C.SUPABASE_ANON_KEY)){document.getElementById('app').innerHTML='<p>config.js belum diisi.</p>';throw new Error('config')}
 const sb=window.supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY);
-let lang='en',theme='light',mode='home',me=null,pv='rank',tab='pl',dv=null,cf='',seen=0,rt=null,tmr=0,D={players:[],notif:[],priv:{}};
+let lang='en',theme='light',mode='home',me=null,pv='quest',tab='game',dv=null,cf='',seen=0,rt=null,tmr=0,
+    D={players:[],notif:[],priv:{},games:[],gameAns:{},gameQ:[],subs:{},parties:{},partyMembers:{},serverNow:0},
+    clockOffset=0, tickHandle=null, gp='', gpEdit=null, gqEdit=null;
 try{const x=JSON.parse(localStorage.getItem('ebt_set'));if(x){lang=x.lang||'en';theme=x.theme||'light'}}catch(e){}
-Object.assign(EN,{'Nama player maksimal 24 karakter.':'Player name must be 24 characters or fewer.','Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.':'Too many attempts. Wait a moment and try again.','Email atau password Host salah.':'Wrong Host email or password.','Akun ini bukan Host.':'This account is not a Host.','Memuat...':'Loading...'});
+Object.assign(EN,{
+  'Nama player maksimal 24 karakter.':'Player name must be 24 characters or fewer.',
+  'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.':'Too many attempts. Wait a moment and try again.',
+  'Email atau password Host salah.':'Wrong Host email or password.','Akun ini bukan Host.':'This account is not a Host.',
+  'Memuat...':'Loading...','Buat game baru':'New game','Pertanyaan':'Question','Pilihan (pisah koma)':'Options (comma-separated)',
+  'Jawaban benar':'Correct answer','Hint (pisah |)':'Hints (| separated)','Timer (detik, 0 = tanpa)':'Timer (seconds, 0 = none)',
+  'Pakai party':'Enable party','Maks. party':'Party max','Urutan soal':'Question order','Berurutan':'Sequential','Acak':'Randomized',
+  'Simpan':'Save','Batal':'Cancel','Mulai':'Start','Selesai':'End','Hapus':'Delete','Hint berikutnya':'Next hint',
+  'Beri poin':'Award points','Akhiri & bagi skor':'End & award','Tambah pertanyaan':'Add question','Edit':'Edit',
+  'Belum ada game.':'No games yet.','Mundur':'Back','Ikut':'Join','Lewati':'Skip','Kamu melewati quest ini.':'You skipped this quest.',
+  'Waktu habis':'Time up','Kirim jawaban':'Submit answer','Kesempatan habis':'No attempts left','Sisa':'Remaining',
+  'Party (maks.':'Party (max.','Buat party':'Create party','Setuju':'Agree','Bubarkan':'Disband','Menunggu persetujuan':'Awaiting agreement',
+  'Pilih teman':'Pick teammates','Soal':'Q','dari':'of','Benar! +':'Correct! +','Salah.':'Wrong.','poin':'pts',
+  'Mulai quiz':'Start quiz','Quiz selesai':'Quiz done','Jawaban benar':'Correct','Skor quiz':'Quiz score',
+  'Giliranmu memeragakan':'Your turn to act','Tebak kata dari peragaan':'Guess the word from the act',
+  'Hint lokasi':'Location hints','Host: aktifkan party di game':'Host: enable party in the game'
+});
 async function emailFor(n){const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(n.trim().toLowerCase()));return 'p'+Array.from(new Uint8Array(d)).map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,32)+'@'+(C.EMAIL_DOMAIN||'ebt-quest.app')}
-async function loadData(){const q=[sb.from('players').select('id,name,avatar,score').order('score',{ascending:false}).order('name')];
- if(me){q.push(sb.from('notifications').select('id,message,created_at').order('id',{ascending:false}).limit(50));if(me.role==='host')q.push(sb.from('player_private').select('id,real_name'))}
- const r=await Promise.all(q);D.players=r[0].data||[];if(me){D.notif=r[1].data||[];D.priv={};((r[2]&&r[2].data)||[]).forEach(p=>D.priv[p.id]=p)}}
-function live(){if(rt)sb.removeChannel(rt);rt=sb.channel('ebt').on('postgres_changes',{event:'*',schema:'public',table:'players'},bump).on('postgres_changes',{event:'*',schema:'public',table:'notifications'},bump).subscribe()}
-function bump(){clearTimeout(tmr);tmr=setTimeout(async()=>{await loadData();if(!/INPUT|SELECT/.test(document.activeElement.tagName))render()},300)}
+
+async function loadData(){
+  const q=[sb.from('players').select('id,name,avatar,score').order('score',{ascending:false}).order('name')];
+  if(me){
+    q.push(sb.from('notifications').select('id,message,created_at').order('id',{ascending:false}).limit(50));
+    if(me.role==='host'){
+      q.push(sb.from('player_private').select('id,real_name'));
+      q.push(sb.from('games').select('*').order('id',{ascending:false}));
+      q.push(sb.from('game_answers').select('*'));
+      q.push(sb.from('game_questions').select('*').order('position'));
+      q.push(sb.from('submissions').select('*'));
+      q.push(sb.from('parties').select('*'));
+      q.push(sb.from('party_members').select('*'));
+    } else {
+      q.push(sb.rpc('get_player_games'));
+    }
+  }
+  const r=await Promise.all(q);
+  D.players=r[0].data||[];
+  if(me){
+    D.notif=r[1].data||[];
+    if(me.role==='host'){
+      D.priv={}; (r[2].data||[]).forEach(p=>D.priv[p.id]=p);
+      D.games=r[3].data||[];
+      D.gameAns={}; (r[4].data||[]).forEach(a=>D.gameAns[a.game_id]=a);
+      D.gameQ=r[5].data||[];
+      D.subs={}; (r[6].data||[]).forEach(s=>D.subs[s.game_id+'|'+s.player_id]=s);
+      D.parties={}; (r[7].data||[]).forEach(p=>(D.parties[p.game_id]=D.parties[p.game_id]||[]).push(p));
+      D.partyMembers={}; (r[8].data||[]).forEach(m=>{
+        D.partyMembers[m.party_id]=(D.partyMembers[m.party_id]||[]); D.partyMembers[m.party_id].push(m);
+      });
+    } else {
+      const g=r[2];
+      if(!g.error){
+        D.games=g.data.games||[];
+        clockOffset=Date.parse(g.data.server_now)-Date.now();
+      }
+    }
+  }
+}
+function live(){if(rt)sb.removeChannel(rt);
+  rt=sb.channel('ebt')
+    .on('postgres_changes',{event:'*',schema:'public',table:'players'},bump)
+    .on('postgres_changes',{event:'*',schema:'public',table:'notifications'},bump)
+    .on('postgres_changes',{event:'*',schema:'public',table:'games'},bump)
+    .on('postgres_changes',{event:'*',schema:'public',table:'submissions'},bump)
+    .on('postgres_changes',{event:'*',schema:'public',table:'parties'},bump)
+    .on('postgres_changes',{event:'*',schema:'public',table:'party_members'},bump)
+    .subscribe()}
+function bump(){clearTimeout(tmr);tmr=setTimeout(async()=>{await loadData();if(!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))render()},300)}
 async function enter(){const{data:{session}}=await sb.auth.getSession();
  if(!session){me=null;await loadData();live();return render()}
- const h=await sb.rpc('is_host');me={id:session.user.id,role:h.data===true?'host':'player'};mode='home';await loadData();
+ const h=await sb.rpc('is_host');me={id:session.user.id,role:h.data===true?'host':'player'};mode='home';
+ await loadData();
  if(me.role==='player'&&!D.players.some(x=>x.id===me.id)){await sb.auth.signOut();me=null}
- seen=D.notif[0]?D.notif[0].id:0;live();render()}
+ seen=D.notif[0]?D.notif[0].id:0; live(); if(!tickHandle)tickHandle=setInterval(tick,1000); render()}
+const srvNow=()=>Date.now()+clockOffset;
+function tick(){const el=document.querySelectorAll('[data-cd]');let re=0;
+  el.forEach(c=>{const end=+c.dataset.cd;const rem=end-srvNow();
+    if(rem<=0){c.textContent='0:00';if(!c.dataset.done){c.dataset.done='1';re=1}}else c.textContent=fmt(rem)});
+  if(re)setTimeout(async()=>{await loadData();render()},100)}
+const fmt=ms=>{const s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+
 const A={
  go(m){mode=m;if(m==='rg')dv=rnd();render()},er(m){const e=$('#err');if(e)e.textContent=tr(m)},
  set(k,v){if(k==='lang')lang=v;else theme=v;try{localStorage.setItem('ebt_set',JSON.stringify({lang,theme}))}catch(e){}applySet();render()},
@@ -36,28 +107,236 @@ const A={
   if(r.error)return A.er(r.error.status===429?'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.':'Nama player atau password salah.');await enter()},
  async hl(){const r=await sb.auth.signInWithPassword({email:val('n').trim(),password:val('p')});if(r.error)return A.er('Email atau password Host salah.');
   const h=await sb.rpc('is_host');if(h.data!==true){await sb.auth.signOut();return A.er('Akun ini bukan Host.')}await enter()},
- async out(){await sb.auth.signOut();me=null;mode='home';D.notif=[];D.priv={};await loadData();render()},
- pv(v){pv=v;if(v==='alert'&&D.notif[0])seen=D.notif[0].id;render()},ok(){seen=D.notif[0].id;render()},tab(t){tab=t;render()},
+ async out(){await sb.auth.signOut();me=null;mode='home';D={players:[],notif:[],priv:{},games:[],gameAns:{},gameQ:[],subs:{},parties:{},partyMembers:{},serverNow:0};await loadData();render()},
+ pv(v){pv=v;if(v==='alert'&&D.notif[0])seen=D.notif[0].id;render()},ok(){seen=D.notif[0].id;render()},tab(t){tab=t;gp='';render()},
  async sc(id,v){await sb.from('players').update({score:+v||0}).eq('id',id)},
  async del(id){if(cf!==id){cf=id;return render()}await sb.rpc('host_delete_player',{p_id:id});cf='';await loadData();render()},
- async send(){const m=val('nm').trim();if(!m)return;const r=await sb.from('notifications').insert({message:m});if(r.error)return A.er(r.error.message);await loadData();render()}
+ async send(){const m=val('nm').trim();if(!m)return;const r=await sb.from('notifications').insert({message:m});if(r.error)return A.er(r.error.message);await loadData();render()},
+ // ---- player actions ----
+ async joinQuest(id,d){await sb.rpc('join_side_quest',{p_game_id:id,p_decision:d});await loadData();render()},
+ async submitAns(id,v){const r=await sb.rpc('submit_answer',{p_game_id:id,p_answer:v});
+  if(r.error)return alert(tr(r.error.message||r.error));
+  const d=r.data;if(d.error)return alert(tr(d.error));
+  if(d.correct)alert('Benar! +'+d.points+' poin');
+  else if(d.exhausted)alert('Kesempatan habis.');
+  else alert('Salah. Sisa '+(d.max_attempts-d.attempts)+' kesempatan.');
+  await loadData();render()},
+ async startQuiz(id){const r=await sb.rpc('start_quiz',{p_game_id:id});
+  if(r.error)return alert(r.error.message);const d=r.data;
+  if(d.error)return alert(d.error);await loadData();render()},
+ async submitQuiz(id,v){const r=await sb.rpc('submit_quiz_answer',{p_game_id:id,p_answer:v});
+  if(r.error)return alert(r.error.message);const d=r.data;
+  if(d.error)return alert(d.error);await loadData();render()},
+ async agreeParty(pid){await sb.rpc('player_agree_party',{p_party_id:pid});await loadData();render()},
+ async disbandParty(pid){await sb.rpc('player_disband_party',{p_party_id:pid});await loadData();render()},
+ async createParty(gid){const ids=[...document.querySelectorAll('.pm'+gid+':checked')].map(e=>e.value);
+  const r=await sb.rpc('player_create_party',{p_game_id:gid,p_member_ids:ids});
+  if(r.error)return alert(r.error.message);const d=r.data;
+  if(d.error)return alert(d.error);await loadData();render()},
+ // ---- host actions ----
+ async createGame(){
+  const title=val('hg_t').trim(),quest=val('hg_q'),kind=val('hg_k'),pts=+val('hg_pt')||10,
+        tm=+val('hg_tm')||0,party=document.getElementById('hg_party').checked,
+        pmax=+val('hg_pm')||3,ord=val('hg_ord');
+  if(!title)return alert('Judul wajib');
+  const r=await sb.rpc('host_create_game',{p_title:title,p_quest:quest,p_kind:kind,p_points:pts,
+    p_timer:tm,p_party:party,p_party_max:pmax,p_order:ord});
+  if(r.error)return alert(r.error.message); gpEdit=r.data; gqEdit=null; await loadData(); render()},
+ async saveSingle(){
+  const gid=gpEdit;if(!gid)return;
+  const prompt=val('hg_prompt'),optsRaw=val('hg_opts'),hintsRaw=val('hg_hints'),ans=val('hg_ans'),actor=val('hg_actor');
+  let opts=null,hints=null;
+  if(optsRaw.trim())opts=optsRaw.split(',').map(s=>s.trim()).filter(Boolean);
+  if(hintsRaw.trim())hints=hintsRaw.split('|').map(s=>s.trim()).filter(Boolean);
+  const r=await sb.rpc('host_set_single_answer',{p_game_id:gid,p_prompt:prompt,p_options:opts,p_hints:hints,p_answer:ans});
+  if(r.error)return alert(r.error.message);
+  if(actor){const a=await sb.rpc('host_set_actor',{p_game_id:gid,p_actor:actor});if(a.error)alert(a.error.message)}
+  await loadData();render()},
+ async addQuestion(){
+  const gid=gpEdit;if(!gid)return;
+  const kind=val('hq_k'),q=val('hq_q').trim(),optsRaw=val('hq_o'),ans=val('hq_a').trim(),pts=+val('hq_p')||10;
+  if(!q||!ans)return alert('Pertanyaan dan jawaban wajib');
+  let opts=null;if(kind==='mcq'&&optsRaw.trim())opts=optsRaw.split(',').map(s=>s.trim()).filter(Boolean);
+  const r=await sb.rpc('host_add_question',{p_game_id:gid,p_kind:kind,p_question:q,p_options:opts,p_answer:ans,p_points:pts});
+  if(r.error)return alert(r.error.message);await loadData();render()},
+ async delQuestion(qid){if(cf!==qid){cf=qid;return render()}await sb.rpc('host_delete_question',{p_question_id:qid});cf='';await loadData();render()},
+ async startGame(id){const r=await sb.rpc('host_start_game',{p_game_id:id});if(r.error)return alert(r.error.message);await loadData();render()},
+ async endGame(id){const r=await sb.rpc('host_end_game',{p_game_id:id});if(r.error)return alert(r.error.message);await loadData();render()},
+ async delGame(id){if(cf!==('g'+id)){cf='g'+id;return render()}await sb.rpc('host_delete_game',{p_game_id:id});cf='';await loadData();render()},
+ async revealHint(id){await sb.rpc('host_reveal_hint',{p_game_id:id});await loadData();render()},
+ async award(id){const pid=val('aw'+id);if(!pid)return;const r=await sb.rpc('host_award_points',{p_game_id:id,p_player_id:pid});
+  if(r.error)return alert(r.error.message);const d=r.data;if(d.error)return alert(d.error);await loadData();render()},
+ async finalizeParty(gid,pid){const r=await sb.rpc('host_finalize_party',{p_game_id:gid,p_party_id:pid});
+  if(r.error)return alert(r.error.message);const d=r.data;if(d.error)return alert(d.error);await loadData();render()},
+ async toggleNew(){gp=gp==='new'?'':'new';render()}
 };
-function rank(L,me2){return card('<h2>Peringkat</h2>'+L.map((x,i)=>`<div class="row ${x.id===me2?'me':''}"><span style="display:flex;align-items:center;gap:6px">${avatar(x.avatar,null,36)}${i+1}. ${esc(x.name)}</span><b>${x.score}</b></div>`).join(''))}
-function nl(){return card('<h2>Riwayat Notifikasi</h2>'+(D.notif.map(n=>`<div class="row" style="padding:4px 0;border-bottom:1px solid var(--ln)"><span>${esc(n.message)}</span><span class="mut">${new Date(n.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</span></div>`).join('')||'<p class="mut">Belum ada notifikasi.</p>'))}
-function spec(){return `<div class="row"><h1>Spectator</h1><button class="s" onclick="A.go('home')">Kembali</button></div>`+rank(D.players,null)}
-function playerView(){const i=D.players.findIndex(x=>x.id===me.id),u=D.players[i];if(!u)return card('<p class="mut">Memuat...</p>');
- const n0=D.notif[0],b=(v,l)=>`<button class="${pv===v?'':'s'}" onclick="A.pv('${v}')">${l}</button>`;
- return(n0&&n0.id>seen?`<div class="toast" role="status">${esc(n0.message)} <button class="s" onclick="A.ok()">Tutup</button></div>`:'')+
-  card(`<div class="row"><b>${esc(u.name)}</b><button class="s" onclick="A.out()">Keluar</button></div><div style="text-align:center">${avatar(u.avatar,null,110)}</div><div class="big">${u.score}</div><div class="mut">Peringkat ${i+1} dari ${D.players.length}</div>`)+b('rank','Ranking')+b('alert','Alert')+(pv==='alert'?nl():rank(D.players,me.id))}
-function hostView(){const tb=(t,l)=>`<button class="${tab===t?'':'s'}" onclick="A.tab('${t}')">${l}</button>`;let b;
- if(tab==='pl')b=card(`<h2>Pemain (${D.players.length})</h2><table>`+D.players.map(x=>`<tr><td style="display:flex;gap:6px;align-items:center">${avatar(x.avatar,null,32)}<span><b>${esc(x.name)}</b><div class="mut">${esc((D.priv[x.id]||{}).real_name||'')}</div></span></td><td><input type="number" value="${x.score}" aria-label="Skor ${esc(x.name)}" onchange="A.sc('${x.id}',this.value)"></td><td><button class="d" onclick="A.del('${x.id}')">${cf===x.id?'Yakin?':'Hapus'}</button></td></tr>`).join('')+'</table>');
- else b=card('<h2>Kirim notifikasi</h2><input id="nm" placeholder="Pesan untuk semua player"><p id="err" class="err"></p><button onclick="A.send()">Kirim</button>')+nl();
- return `<div class="row"><h1>Cheat</h1><button class="s" onclick="A.out()">Keluar</button></div><div>${tb('pl','Pemain')}${tb('nt','Notifikasi')}</div>${b}<p class="mut">Game, quiz, tim, grup, dan fitur lain menyusul di tahap berikutnya.</p>`}
+
+// ---- shared views ----
+const badge=(txt,cls)=>`<span class="b ${cls||''}">${txt}</span>`;
+const gTitle=g=>esc(g.title);
+const rank=(L,m2)=>card('<h2>Peringkat</h2>'+L.map((x,i)=>`<div class="row ${x.id===m2?'me':''}"><span style="display:flex;align-items:center;gap:6px">${avatar(x.avatar,null,36)}${i+1}. ${esc(x.name)}</span><b>${x.score}</b></div>`).join(''));
+const nl=()=>card('<h2>Riwayat Notifikasi</h2>'+(D.notif.map(n=>`<div class="row" style="padding:4px 0;border-bottom:1px solid var(--ln)"><span>${esc(n.message)}</span><span class="mut">${new Date(n.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</span></div>`).join('')||'<p class="mut">Belum ada notifikasi.</p>'));
+const spec=()=>`<div class="row"><h1>Spectator</h1><button class="s" onclick="A.go('home')">Kembali</button></div>`+rank(D.players,null);
+
+// ---- player view ----
+function questCard(g){
+  const ends=+new Date(g.ends_at||0);
+  const cd=ends?`<div class="big" data-cd="${ends}" role="timer">${fmt(ends-srvNow())}</div>`:'';
+  const hd=`<h2>${esc(g.title)} ${badge(g.quest_type==='side'?'Side Quest':'Main Quest')} ${g.kind!=='quiz'?badge(g.points+' poin'):''}</h2>`;
+  if(g.quest_type==='side'&&!g.my_join)return card(hd+cd+`<p>Mau ikut quest ini?</p><button onclick="A.joinQuest(${g.id},'join')">Ikut</button><button class="s" onclick="A.joinQuest(${g.id},'skip')">Lewati</button>`);
+  if(g.my_join==='skip')return card(hd+'<p class="mut">Kamu melewati quest ini.</p>');
+  let body='';
+  if(g.kind==='manual')body='<p>Ikuti arahan panitia. Poin diberikan langsung oleh Host.</p>';
+  else if(g.kind==='quiz')body=quizBody(g);
+  else if(g.kind==='charades'&&g.actor_id===me.id)body=`<p class="mut">Giliranmu memeragakan:</p><div class="big">${esc(g.prompt||'')}</div>`;
+  else{
+    if(g.kind==='find')body+=`<p>Hint lokasi:</p><ol>${(g.hints||[]).map(h=>`<li>${esc(h)}</li>`).join('')||'<li class="mut">Belum ada hint.</li>'}</ol>`;
+    else if(g.kind==='charades')body+='<p>Tebak kata dari peragaan:</p>';
+    else if(g.prompt)body+=`<p>${esc(g.prompt)}</p>`;
+    const sub=g.my_submission;
+    if(sub&&sub.correct)body+=`<p class="me">Benar! +${sub.points} poin</p>`;
+    else if(sub&&sub.attempts>=2)body+=`<p class="err">Kesempatan habis.</p>`;
+    else if(sub)body+=`<p class="mut">Salah. Sisa ${2-sub.attempts} kesempatan.</p>`;
+    if(!sub||(!sub.correct&&(g.kind!=='charades'||sub.attempts<2))){
+      if(g.kind==='mcq'&&g.options)body+=g.options.map(o=>`<button class="s" onclick="A.submitAns(${g.id},'${esc(o).replace(/'/g,"\\'")}')">${esc(o)}</button>`).join('');
+      else body+=`<input id="ans${g.id}" placeholder="Jawabanmu"><button onclick="A.submitAns(${g.id},val('ans${g.id}'))">Kirim jawaban</button>`;
+    }
+  }
+  return card(hd+cd+body+(g.party_enabled?partyUI(g):''));
+}
+function partyUI(g){
+  const parties=g.parties||[];
+  const mine=parties.find(p=>(p.members||[]).some(m=>m.player_id===me.id));
+  let h='<hr><h2>Party</h2>';
+  if(mine){
+    h+=(mine.members||[]).map(m=>{const pl=D.players.find(x=>x.id===m.player_id)||{};
+      return `<div class="row"><span>${esc(pl.name||'?')}</span><span class="${m.agreed?'me':'mut'}">${m.agreed?'setuju':'menunggu'}</span></div>`}).join('');
+    if(!(mine.members||[]).some(m=>m.player_id===me.id&&m.agreed))
+      h+=`<button onclick="A.agreeParty(${mine.id})">Setuju</button>`;
+    h+=`<button class="s" onclick="A.disbandParty(${mine.id})">Bubarkan</button>`;
+    return h;
+  }
+  const taken=new Set();parties.forEach(p=>(p.members||[]).forEach(m=>taken.add(m.player_id)));taken.add(me.id);
+  const avail=D.players.filter(p=>!taken.has(p.id));
+  if(!avail.length)return h+'<p class="mut">Tidak ada pemain yang bisa diajak.</p>';
+  h+=avail.map(p=>`<label><input type="checkbox" class="pm${g.id}" value="${p.id}"> ${esc(p.name)}</label><br>`).join('');
+  h+=`<button onclick="A.createParty(${g.id})">Buat party (maks. ${g.party_max})</button>`;
+  return h;
+}
+function quizBody(g){
+  const q=g.my_quiz;
+  if(!q)return `<p>${badge('Quiz')} ${g.timer_seconds?'Timer '+g.timer_seconds+' detik':''}</p><button onclick="A.startQuiz(${g.id})">Mulai quiz</button>`;
+  if(q.done)return `<p class="me">Quiz selesai. Skor: ${q.points}</p>`;
+  const cur=g._q;
+  if(!cur)return '<p class="mut">Memuat soal...</p>';
+  return `<p class="mut">Soal ${q.index+1} dari ${q.total}</p><p>${esc(cur.question)}</p>`+
+    (cur.kind==='mcq'?cur.options.map(o=>`<button class="s" onclick="A.submitQuiz(${g.id},'${esc(o).replace(/'/g,"\\'")}')">${esc(o)}</button>`).join(''):
+     `<input id="qz${g.id}" placeholder="Jawaban"><button onclick="A.submitQuiz(${g.id},val('qz${g.id}'))">Kirim</button>`);
+}
+function playerView(){
+  const i=D.players.findIndex(x=>x.id===me.id),u=D.players[i];if(!u)return card('<p class="mut">Memuat...</p>');
+  const n0=D.notif[0],b=(v,l)=>`<button class="${pv===v?'':'s'}" onclick="A.pv('${v}')">${l}</button>`;
+  const q=(D.games||[]).map(g=>{const gg={...g};if(g.kind==='quiz'&&g.my_quiz&&!g.my_quiz.done)gg._q=null;return questCard(gg)}).join('');
+  return (n0&&n0.id>seen?`<div class="toast" role="status">${esc(n0.message)} <button class="s" onclick="A.ok()">Tutup</button></div>`:'')+
+    card(`<div class="row"><b>${esc(u.name)}</b><button class="s" onclick="A.out()">Keluar</button></div><div style="text-align:center">${avatar(u.avatar,null,110)}</div><div class="big">${u.score}</div><div class="mut">Peringkat ${i+1} dari ${D.players.length}</div>`)+
+    b('quest','Quest')+b('alert','Alert')+b('rank','Ranking')+
+    (pv==='alert'?nl():pv==='rank'?rank(D.players,me.id):(q||card('<h2>Belum ada quest aktif</h2><p class="mut">Tunggu pengumuman dari Host.</p>')));
+}
+
+// ---- host view ----
+function hostNewGame(){
+  if(gp!=='new')return '';
+  return card(`<h2>Buat game baru</h2>
+    <input id="hg_t" placeholder="Judul"><select id="hg_q"><option value="main">Main Quest</option><option value="side">Side Quest</option></select>
+    <select id="hg_k" onchange="render()"><option value="mcq">Quiz pilihan ganda</option><option value="short">Quiz isian</option>
+      <option value="manual">Game manual</option><option value="charades">Tebak gaya</option><option value="find">Find Me</option>
+      <option value="quiz">Quiz multi-soal</option></select>
+    <input id="hg_pt" type="number" value="10" placeholder="Poin">
+    <input id="hg_tm" type="number" value="0" placeholder="Timer detik (0 = tanpa)">
+    <label><input id="hg_party" type="checkbox"> Pakai party, maks.</label><input id="hg_pm" type="number" value="3" style="width:70px">
+    <select id="hg_ord"><option value="seq">Quiz: berurutan</option><option value="rnd">Quiz: acak per peserta</option></select>
+    <button onclick="A.createGame()">Simpan</button>
+    <button class="s" onclick="A.toggleNew()">Batal</button>`);
+}
+function hostGameForm(){
+  if(!gpEdit)return '';
+  const g=D.games.find(x=>x.id===gpEdit);if(!g)return '';
+  if(g.kind==='quiz')return card(`<h2>Quiz: ${esc(g.title)}</h2>
+    ${D.gameQ.filter(q=>q.game_id===g.id).map((q,i)=>`<div class="row" style="padding:4px 0;border-bottom:1px solid var(--ln)">
+      <span>${i+1}. ${esc(q.question)} <span class="mut">(${q.kind}, ${q.points}p)</span></span>
+      <button class="d" onclick="A.delQuestion(${q.id})">${cf===q.id?'Yakin?':'Hapus'}</button></div>`).join('')}
+    <h2 style="margin-top:10px">Tambah pertanyaan</h2>
+    <select id="hq_k"><option value="mcq">Pilihan ganda</option><option value="short">Isian</option></select>
+    <input id="hq_q" placeholder="Pertanyaan"><input id="hq_o" placeholder="Pilihan (pisah koma)">
+    <input id="hq_a" placeholder="Jawaban (alternatif: pisah |)"><input id="hq_p" type="number" value="10" placeholder="Poin">
+    <button onclick="A.addQuestion()">Tambah</button>
+    <button class="s" onclick="gpEdit=null;render()">Tutup</button>`);
+  return card(`<h2>Detail: ${esc(g.title)}</h2>
+    <input id="hg_prompt" placeholder="Pertanyaan / kata peragaan / kosongkan untuk find">
+    <input id="hg_opts" placeholder="Pilihan (pisah koma) atau kosong">
+    <input id="hg_hints" placeholder="Hint Find Me (pisah |)">
+    <input id="hg_ans" placeholder="Jawaban benar (alternatif: pisah |)">
+    <input id="hg_actor" placeholder="UUID player peraga (untuk charades), kosongkan jika bukan">
+    <button onclick="A.saveSingle()">Simpan</button>
+    <button class="s" onclick="gpEdit=null;render()">Tutup</button>`);
+}
+function hostGameCard(g){
+  const parties=(D.parties[g.id]||[]);
+  const ready=parties.filter(p=>{const m=D.partyMembers[p.id]||[];return m.length&&m.every(x=>x.agreed)&&!p.finalized});
+  const st=g.status;
+  const parts=[];
+  parts.push(`<div class="row"><b>${esc(g.title)}</b><span>${badge(g.quest_type==='side'?'Side':'Main')} ${badge(g.kind)}${g.timer_seconds?' '+badge('timer '+g.timer_seconds+'s'):''}${st==='live'?' '+badge('live','c'):''}${st==='ended'?' '+badge('selesai'):''}</span></div>`);
+  if(st==='draft'){
+    parts.push(`<button onclick="A.startGame(${g.id})">▶ Mulai</button>`);
+    if(g.kind!=='manual')parts.push(`<button class="s" onclick="gpEdit=${g.id};render()">Edit</button>`);
+  } else if(st==='live'){
+    parts.push(`<button class="s" onclick="A.endGame(${g.id})">Selesai</button>`);
+    if(g.kind==='find')parts.push(`<button class="s" onclick="A.revealHint(${g.id})">Hint berikutnya (${g.hints_shown})</button>`);
+    if(g.kind==='manual'||g.kind==='charades'){
+      const players=D.players.filter(p=>!D.subs[g.id+'|'+p.id]);
+      if(players.length)parts.push(`<select id="aw${g.id}">${players.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select><button onclick="A.award(${g.id})">Beri poin</button>`);
+    }
+    if(g.party_enabled&&ready.length){
+      parts.push('<div class="mut">Party siap:</div>');
+      ready.forEach(p=>{const m=D.partyMembers[p.id]||[];
+        const names=m.map(x=>D.players.find(y=>y.id===x.player_id)?.name||'?').join(', ');
+        parts.push(`<div class="row"><span>${esc(names)}</span><button onclick="A.finalizeParty(${g.id},${p.id})">Akhiri & bagi skor</button></div>`)});
+    }
+  }
+  parts.push(`<button class="d" onclick="A.delGame(${g.id})">${cf==='g'+g.id?'Yakin?':'Hapus'}</button>`);
+  return card(parts.join(''));
+}
+function hostView(){
+  const tb=(t,l)=>`<button class="${tab===t?'':'s'}" onclick="A.tab('${t}')">${l}</button>`;let b='';
+  if(tab==='game'){
+    b=`<button onclick="A.toggleNew()">${gp==='new'?'Tutup':'+ Game baru'}</button>`+hostNewGame()+hostGameForm()+
+      (D.games.map(hostGameCard).join('')||card('<p class="mut">Belum ada game.</p>'));
+  } else if(tab==='pl'){
+    b=card(`<h2>Pemain (${D.players.length})</h2><table>`+D.players.map(x=>`<tr>
+      <td style="display:flex;gap:6px;align-items:center">${avatar(x.avatar,null,32)}<span><b>${esc(x.name)}</b><div class="mut">${esc((D.priv[x.id]||{}).real_name||'')}</div></span></td>
+      <td><input type="number" value="${x.score}" aria-label="Skor ${esc(x.name)}" onchange="A.sc('${x.id}',this.value)"></td>
+      <td><button class="d" onclick="A.del('${x.id}')">${cf===x.id?'Yakin?':'Hapus'}</button></td></tr>`).join('')+'</table>');
+  } else {
+    b=card('<h2>Kirim notifikasi</h2><input id="nm" placeholder="Pesan untuk semua player"><p id="err" class="err"></p><button onclick="A.send()">Kirim</button>')+nl();
+  }
+  return `<div class="row"><h1>Cheat</h1><button class="s" onclick="A.out()">Keluar</button></div>
+    <div>${tb('game','Game')}${tb('pl','Pemain')}${tb('nt','Notifikasi')}</div>${b}`;
+}
 function home(){
  if(mode==='lp')return form('Masuk sebagai Player','<input id="n" placeholder="Nama player"><input id="p" type="password" inputmode="numeric" placeholder="Password">','Masuk','login');
  if(mode==='rg')return form('Daftar Player baru','<input id="r" placeholder="Nama asli lengkap"><input id="n" placeholder="Nama player (unik)"><input id="p" inputmode="numeric" maxlength="11" placeholder="Password: 11 angka">'+avForm(),'Daftar','reg');
  if(mode==='lh')return form('Cheat','<input id="n" type="email" placeholder="Email Host"><input id="p" type="password" placeholder="Password">','Masuk','hl');
  if(mode==='st')return setting();if(mode==='sv')return spec();return title()}
-function render(){$('#app').innerHTML=!me?home():me.role==='host'?hostView():playerView();i18n($('#app'))}
-applySet();sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&me){me=null;mode='home';render()}});
+function render(){
+  if(me&&me.role==='player'){
+    // enrich player games with quiz question via separate RPC on demand
+    D.games.forEach(g=>{if(g.kind==='quiz'&&g.my_quiz&&!g.my_quiz.done&&!g._q){
+      sb.rpc('start_quiz',{p_game_id:g.id}).then(r=>{if(!r.error&&r.data&&!r.data.error){g._q=r.data.q;render()}}).catch(()=>{});
+    }});
+  }
+  $('#app').innerHTML=!me?home():me.role==='host'?hostView():playerView();
+  i18n($('#app'));
+}
+applySet();
+sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&me){me=null;mode='home';render()}});
 enter();setInterval(bump,30000);
