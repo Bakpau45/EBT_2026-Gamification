@@ -30,3 +30,8 @@ table{width:100%;border-collapse:collapse}td{padding:4px;border-bottom:1px solid
 @keyframes fl{50%{transform:translateY(-8px)}}.troph{animation:fl 3s ease-in-out infinite}
 @media(prefers-reduced-motion:reduce){.troph{animation:none}}
 .cheat{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);right:10px;z-index:5;margin:0;padding:2px 8px;font-size:.7rem;background:transparent;color:var(--mut);border:1px solid var(--ln);border-radius:8px}
+/* Tahap 3: elemen game */
+[role="timer"].big{font-variant-numeric:tabular-nums}
+.party-list{margin-top:8px}
+.tag-live{background:var(--coral);color:var(--on);font-weight:600}
+button[disabled]{opacity:.45;cursor:not-allowed}
