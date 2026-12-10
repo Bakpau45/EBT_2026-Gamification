@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>EBT Quest</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#157C92">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&family=Lilita+One&display=swap">
 <link rel="stylesheet" href="style.css">
 </head><body><main id="app"><p>Memuat...</p></main>
@@ -8,4 +10,9 @@
 <script src="config.js"></script>
 <script src="avatar.js"></script>
 <script src="app.js"></script>
+<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js');
+  }
+</script>
 </body></html>
