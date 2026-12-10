@@ -1,5 +1,32 @@
-/* Tahap 3: elemen game */
-[role="timer"].big{font-variant-numeric:tabular-nums}
-.party-list{margin-top:8px}
-.tag-live{background:var(--coral);color:var(--on);font-weight:600}
-button[disabled]{opacity:.45;cursor:not-allowed}
+
+:root{--bg:#EAF6F7;--ring:#000;--card:#fff;--ink:#12323B;--mut:#557880;--pool:#157C92;--coral:#D6452D;--sun:#FFC93C;--ln:#c5dde1;--on:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--ring:#fff;--bg:#0E252C;--card:#16363f;--ink:#e6f4f6;--mut:#9bbcc4;--pool:#4cc3dc;--coral:#ff8266;--sun:#ffd25e;--ln:#2a4f5a;--on:#0E252C;color-scheme:dark}}
+:root[data-theme="dark"]{--ring:#fff;--bg:#0E252C;--card:#16363f;--ink:#e6f4f6;--mut:#9bbcc4;--pool:#4cc3dc;--coral:#ff8266;--sun:#ffd25e;--ln:#2a4f5a;--on:#0E252C;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Fredoka,system-ui,sans-serif}
+main{max-width:520px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:2px solid var(--ln);border-radius:14px;padding:14px;margin:12px 0}
+h1{font-size:2.1rem;line-height:1.1;margin:.3em 0}h2{font-size:1.15rem;margin:0 0 8px}
+button,input,select{font:inherit;color:var(--ink)}
+input,select{width:100%;padding:10px;border:2px solid var(--ln);border-radius:10px;background:var(--bg);margin:4px 0;box-sizing:border-box}
+input[type=checkbox]{width:auto}
+button{padding:10px 14px;border:0;border-radius:10px;background:var(--pool);color:var(--on);font-weight:600;cursor:pointer;margin:4px 4px 4px 0}
+button.s{background:transparent;color:var(--ink);border:2px solid var(--ln)}button.d{background:var(--coral);color:var(--on)}
+:is(button,input,select):focus-visible{outline:3px solid var(--sun);outline-offset:1px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.b{display:inline-block;padding:0 8px;border-radius:99px;font-size:.8rem;background:var(--sun);color:#12323B}.b.c{background:var(--coral);color:var(--on)}
+.big{font-size:2.6rem;font-weight:600;color:var(--pool);line-height:1.1}
+.err{color:var(--coral);font-weight:600}.mut{color:var(--mut);font-size:.9rem}
+.me{font-weight:600;color:var(--pool)}
+.toast{background:var(--sun);color:#12323B;border-radius:12px;padding:10px 14px;margin:10px 0}
+table{width:100%;border-collapse:collapse}td{padding:4px;border-bottom:1px solid var(--ln)}td input{margin:0;padding:6px}
+.ttl{text-align:center;padding:26px 0 8px}
+.stage{display:flex;justify-content:space-around;align-items:flex-end;gap:10px}.stage svg{display:block;width:100%;height:auto}
+.logo{margin:14px 0 18px;font:400 3.6rem/.95 'Lilita One',Fredoka,system-ui,sans-serif;color:#FFC93C;-webkit-text-stroke:8px #0B4A5A;paint-order:stroke fill;text-shadow:0 5px 0 #0B4A5A;transform:rotate(-3deg)}
+.logo small{display:block;margin-top:6px;font-size:2rem;color:#fff;-webkit-text-stroke:6px #0B4A5A}
+.gb{display:block;width:100%;margin:12px 0;padding:14px;border:3px solid #0B4A5A;border-radius:16px;font:400 1.5rem 'Lilita One',Fredoka,system-ui,sans-serif;color:#12323B;box-shadow:0 6px 0 #0B4A5A;cursor:pointer}
+.gb:active{transform:translateY(4px);box-shadow:0 2px 0 #0B4A5A}.g1{background:#FFC93C}.g2{background:#4CC3DC}.g3{background:#fff}.g4{background:#aab6ba}
+.win{display:flex;justify-content:space-between;align-items:center;gap:8px;color:#fff;border:2px solid rgba(0,0,0,.3);border-radius:12px;padding:10px 12px;margin:8px 0}
+@keyframes fl{50%{transform:translateY(-8px)}}.troph{animation:fl 3s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.troph{animation:none}}
+.cheat{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);right:10px;z-index:5;margin:0;padding:2px 8px;font-size:.7rem;background:transparent;color:var(--mut);border:1px solid var(--ln);border-radius:8px}
