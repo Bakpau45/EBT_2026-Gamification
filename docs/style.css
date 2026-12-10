@@ -35,3 +35,5 @@ table{width:100%;border-collapse:collapse}td{padding:4px;border-bottom:1px solid
 .party-list{margin-top:8px}
 .tag-live{background:var(--coral);color:var(--on);font-weight:600}
 button[disabled]{opacity:.45;cursor:not-allowed}
+label{display:block;margin-top:8px;font-weight:600;font-size:.92rem}
+label > input[type=checkbox]{margin-right:6px}
