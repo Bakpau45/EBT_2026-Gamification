@@ -167,7 +167,7 @@ const A={
   if(pa)settings.party_enabled=pa.checked; if(pm)settings.party_max=+pm.value||3;
   if(ut)settings.timer_seconds=ut.checked?((+tm.value)||30):0;
   if(Object.keys(settings).length){const u=await sb.from('games').update(settings).eq('id',gid);if(u.error)return alert('Gagal simpan pengaturan: '+u.error.message)}
-  if(g.kind==='quiz' || g.kind==='manual'){await loadData();render();alert('Pengaturan tersimpan.');return}
+  if(g.kind==='quiz'){await loadData();render();alert('Pengaturan tersimpan.');return}
   
   const prompt=val('hg_prompt'),optsRaw=val('hg_opts'),hintsRaw=val('hg_hints'),ans=val('hg_ans'),actor=val('hg_actor').trim();
   let opts=null,hints=null;
@@ -315,7 +315,10 @@ function questCard(g){
   if(g.my_join==='skip')return card(hd+'<p class="mut">Kamu melewati quest ini.</p>');
   if(!['manual','quiz'].includes(g.kind)&&!g.has_answers)return card(hd+'<p class="err">Host belum mengisi pertanyaan dan jawaban.</p>');
   let body='';
-  if(g.kind==='manual')body='<p>Ikuti arahan panitia. Poin diberikan langsung oleh Host.</p>';
+  
+  if(g.kind==='manual'){
+    body = g.prompt ? `<div style="white-space:pre-wrap; line-height:1.5;">${esc(g.prompt)}</div><hr><p class="mut">Ikuti arahan panitia. Poin diberikan langsung oleh Host.</p>` : '<p>Ikuti arahan panitia. Poin diberikan langsung oleh Host.</p>';
+  }
   else if(g.kind==='quiz')body=quizBody(g);
   else if(g.kind==='charades'&&g.actor_id===me.id)body=`<p class="mut">Giliranmu memeragakan:</p><div class="big">${esc(g.prompt||'')}</div>`;
   else{
@@ -446,6 +449,8 @@ function hostGameForm(){
   if(!gpEdit)return '';
   const g=D.games.find(x=>x.id===gpEdit);if(!g)return '';
   const isDraft=g.status==='draft';
+  const ans=D.gameAns[g.id]||{};
+  
   const settings=isDraft?`
     <hr><h3>Pengaturan game</h3>
     <label><input id="hg_party" type="checkbox"${g.party_enabled?' checked':''}> Pakai party</label>
@@ -453,6 +458,7 @@ function hostGameForm(){
     <label><input id="hg_usetimer" type="checkbox"${g.timer_seconds>0?' checked':''}> Pakai timer</label>
     <label>Durasi timer (detik)</label><input id="hg_timer" type="number" value="${g.timer_seconds||30}">
   `:'';
+  
   if(g.kind==='quiz'){
     return card(`<h2>Quiz: ${esc(g.title)}</h2>
       ${D.gameQ.filter(q=>q.game_id===g.id).length?'':'<p class="err">⚠ Tambah minimal satu pertanyaan di bawah, lalu klik ▶ Mulai.</p>'}
@@ -471,15 +477,17 @@ function hostGameForm(){
       <button onclick="A.saveSingle()">Simpan pengaturan</button>
       <button class="s" onclick="A.closeEdit()">Tutup</button>`);
   }
+  
   if(g.kind==='manual') {
     return card(`<h2>Detail game (manual): ${esc(g.title)}</h2>
-      <p class="mut">Game manual tidak membutuhkan form isian. Poin akan diberikan langsung oleh Host melalui tombol di kartu game setelah game dimulai.</p>
+      <p class="mut">Tuliskan aturan, poin, hukuman, atau instruksi di bawah ini. Teks ini akan dibaca oleh peserta saat game dimulai.</p>
+      <label>Detail Instruksi / Aturan</label>
+      <textarea id="hg_prompt" placeholder="Tulis aturan di sini..." style="width:100%; min-height:120px; padding:10px; border:2px solid var(--ln); border-radius:10px; background:var(--bg); color:var(--ink); font-family:inherit; box-sizing:border-box;">${esc(ans.prompt||'')}</textarea>
       ${settings}
-      <button onclick="A.saveSingle()">Simpan pengaturan</button>
+      <button onclick="A.saveSingle()">Simpan</button>
       <button class="s" onclick="A.closeEdit()">Tutup</button>`);
   }
 
-  const ans=D.gameAns[g.id]||{};
   const optsTxt=Array.isArray(ans.options)?ans.options.join(', '):'';
   const hintsTxt=Array.isArray(ans.hints)?ans.hints.join(' | '):'';
   const actorTxt=g.actor_id||'';
@@ -536,7 +544,7 @@ function hostGameCard(g){
   if(st==='draft'){
     if(!hasContent)parts.push('<p class="err">⚠ Detail game belum diisi. Klik Edit untuk mengisi pertanyaan/jawaban/hint.</p>');
     parts.push(`<button onclick="A.startGame(${g.id})"${hasContent?'':' disabled'}>▶ Mulai</button>`);
-    if(g.kind!=='manual') parts.push(`<button class="s" onclick="A.editGame(${g.id})">Edit</button>`);
+    parts.push(`<button class="s" onclick="A.editGame(${g.id})">Edit</button>`);
   } else if(st==='live'){
     parts.push(`<button class="s" onclick="A.endGame(${g.id})">⏹ Selesai (hentikan game)</button>`);
     if(g.kind==='find')parts.push(`<button class="s" onclick="A.revealHint(${g.id})">Hint berikutnya (${g.hints_shown})</button>`);
