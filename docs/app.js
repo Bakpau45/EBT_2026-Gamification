@@ -47,7 +47,14 @@ async function loadData(){
     D.players=r[0].data||[];
     D.loadError=null;
     if(me){
+      const oldNotifId = D.notif.length > 0 ? D.notif[0].id : 0;
       D.notif=r[1].data||[];
+      
+      // Tampilkan notifikasi sistem jika ada pesan baru
+      if (D.notif.length > 0 && D.notif[0].id > oldNotifId && oldNotifId > 0) {
+        showSystemNotification(D.notif[0].message);
+      }
+
       if(me.role==='host'){
         D.priv={}; (r[2].data||[]).forEach(p=>D.priv[p.id]=p);
         D.games=r[3].data||[];
@@ -70,6 +77,18 @@ async function loadData(){
     }
   }catch(e){ D.loadError='Gagal memuat data: '+(e.message||e); }
 }
+
+function showSystemNotification(msg) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  if (navigator.serviceWorker) {
+    navigator.serviceWorker.ready.then(reg => {
+      reg.showNotification('EBT Quest', { body: msg, icon: './manifest.json', vibrate: [200, 100, 200] });
+    });
+  } else {
+    new Notification('EBT Quest', { body: msg });
+  }
+}
+
 function live(){if(rt)sb.removeChannel(rt);
   rt=sb.channel('ebt')
     .on('postgres_changes',{event:'*',schema:'public',table:'players'},bump)
@@ -121,6 +140,9 @@ const A={
  async out(){await sb.auth.signOut();me=null;mode='home';D={players:[],notif:[],priv:{},games:[],gameAns:{},gameQ:[],subs:{},parties:{},partyMembers:{},groups:[],groupMembers:[],history:[],myVocab:[],settings:null,serverNow:0,loadError:null};await loadData();render()},
  pv(v){pv=v;if(v==='alert'&&D.notif[0])seen=D.notif[0].id;render()},ok(){seen=D.notif[0].id;render()},tab(t){tab=t;gp='';render()},
  tgExpr(){tgl=!tgl;render()},
+ reqNotif(){if(!("Notification" in window))return alert('HP ini tidak mendukung notifikasi web.');
+  Notification.requestPermission().then(p=>{if(p==='granted'){alert('Notifikasi berhasil diaktifkan!');showSystemNotification('Halo! Notifikasi EBT Quest sudah aktif.');}else{alert('Izin notifikasi ditolak.');}});
+ },
  
  // --- HOST ACTIONS ---
  async sc(id,v){await sb.from('players').update({score:+v||0}).eq('id',id)},
@@ -368,6 +390,8 @@ function playerView(){
   else if (i >= n - l - al && i < n - l) statusLabel = 'Hampir kalah';
   
   const avatarExpr = tgl && statusLabel ? MD[statusLabel] : null;
+  
+  const showNotifBtn = "Notification" in window && Notification.permission !== "granted";
 
   return (n0&&n0.id>seen?`<div class="toast" role="status">${esc(n0.message)} <button class="s" onclick="A.ok()">Tutup</button></div>`:'')+
     card(`
@@ -389,6 +413,7 @@ function playerView(){
           <div style="font-weight:bold; font-size:1.35rem; line-height:1;">${esc(u.name)}</div>
           <div>${getStatusBadge(i, n)}</div>
           ${u.team ? `<div><span class="b">Tim ${u.team}</span></div>` : ''}
+          ${showNotifBtn ? `<div><button class="s" style="padding:2px 6px; font-size:0.7rem; margin-top:4px" onclick="A.reqNotif()">Aktifkan Notif HP</button></div>` : ''}
         </div>
       </div>
     `)+
