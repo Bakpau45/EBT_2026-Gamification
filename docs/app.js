@@ -52,21 +52,17 @@ async function loadData(){
         D.partyMembers={}; (r[8].data||[]).forEach(m=>{
           (D.partyMembers[m.party_id]=D.partyMembers[m.party_id]||[]).push(m);
         });
-        console.log('[EBT] host data:',{games:D.games.length,players:D.players.length});
       } else {
         const g=r[2];
         if(g.error){
-          console.error('[EBT] get_player_games error:',g.error);
           D.loadError='Gagal memuat game: '+g.error.message; D.games=[];
         } else {
           D.games=g.data.games||[];
           clockOffset=Date.parse(g.data.server_now)-Date.now();
-          console.log('[EBT] player games:',D.games.map(x=>({id:x.id,title:x.title,kind:x.kind,has_answers:x.has_answers})));
         }
       }
     }
   }catch(e){
-    console.error('[EBT] loadData threw:',e);
     D.loadError='Gagal memuat data: '+(e.message||e);
   }
 }
@@ -226,10 +222,11 @@ function questCard(g){
     else if(g.kind==='charades')body+='<p>Tebak kata dari peragaan:</p>';
     else if(g.prompt)body+=`<p>${esc(g.prompt)}</p>`;
     const sub=g.my_submission;
+    const maxAtt = g.kind==='charades' ? 2 : 1; 
     if(sub&&sub.correct)body+=`<p class="me">Benar! +${sub.points} poin</p>`;
-    else if(sub&&sub.attempts>=2)body+=`<p class="err">Kesempatan habis.</p>`;
-    else if(sub)body+=`<p class="mut">Salah. Sisa ${2-sub.attempts} kesempatan.</p>`;
-    if(!sub||(!sub.correct&&(g.kind!=='charades'||sub.attempts<2))){
+    else if(sub&&sub.attempts>=maxAtt)body+=`<p class="err">Kesempatan habis.</p>`;
+    else if(sub)body+=`<p class="mut">Salah. Sisa ${maxAtt-sub.attempts} kesempatan.</p>`;
+    if(!sub||(!sub.correct&&sub.attempts<maxAtt)){ 
       if(g.kind==='mcq'&&g.options)body+=g.options.map(o=>`<button class="s" onclick="A.submitAns(${g.id},'${esc(o).replace(/'/g,"\\'")}')">${esc(o)}</button>`).join('');
       else body+=`<input id="ans${g.id}" placeholder="Jawabanmu"><button onclick="A.submitAns(${g.id},val('ans${g.id}'))">Kirim jawaban</button>`;
     }
