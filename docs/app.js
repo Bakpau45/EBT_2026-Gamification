@@ -50,7 +50,6 @@ async function loadData(){
       const oldNotifId = D.notif.length > 0 ? D.notif[0].id : 0;
       D.notif=r[1].data||[];
       
-      // Tampilkan notifikasi sistem jika ada pesan baru
       if (D.notif.length > 0 && D.notif[0].id > oldNotifId && oldNotifId > 0) {
         showSystemNotification(D.notif[0].message);
       }
@@ -168,13 +167,16 @@ const A={
   if(pa)settings.party_enabled=pa.checked; if(pm)settings.party_max=+pm.value||3;
   if(ut)settings.timer_seconds=ut.checked?((+tm.value)||30):0;
   if(Object.keys(settings).length){const u=await sb.from('games').update(settings).eq('id',gid);if(u.error)return alert('Gagal simpan pengaturan: '+u.error.message)}
-  if(g.kind==='quiz'){await loadData();render();alert('Pengaturan tersimpan.');return}
+  if(g.kind==='quiz' || g.kind==='manual'){await loadData();render();alert('Pengaturan tersimpan.');return}
+  
   const prompt=val('hg_prompt'),optsRaw=val('hg_opts'),hintsRaw=val('hg_hints'),ans=val('hg_ans'),actor=val('hg_actor').trim();
   let opts=null,hints=null;
   if(optsRaw.trim())opts=optsRaw.split(',').map(s=>s.trim()).filter(Boolean);
   if(hintsRaw.trim())hints=hintsRaw.split('|').map(s=>s.trim()).filter(Boolean);
+  
   const r=await sb.rpc('host_set_single_answer',{p_game_id:gid,p_prompt:prompt,p_options:opts,p_hints:hints,p_answer:ans});
   if(r.error)return alert('Gagal simpan: '+r.error.message);
+  
   if(g.kind==='charades'){
     if(actor){const a=await sb.rpc('host_set_actor',{p_game_id:gid,p_actor:actor});if(a.error)return alert('Gagal set actor: '+a.error.message)}
     else {await sb.from('games').update({actor_id:null}).eq('id',gid)}
@@ -469,22 +471,59 @@ function hostGameForm(){
       <button onclick="A.saveSingle()">Simpan pengaturan</button>
       <button class="s" onclick="A.closeEdit()">Tutup</button>`);
   }
+  if(g.kind==='manual') {
+    return card(`<h2>Detail game (manual): ${esc(g.title)}</h2>
+      <p class="mut">Game manual tidak membutuhkan form isian. Poin akan diberikan langsung oleh Host melalui tombol di kartu game setelah game dimulai.</p>
+      ${settings}
+      <button onclick="A.saveSingle()">Simpan pengaturan</button>
+      <button class="s" onclick="A.closeEdit()">Tutup</button>`);
+  }
+
   const ans=D.gameAns[g.id]||{};
   const optsTxt=Array.isArray(ans.options)?ans.options.join(', '):'';
   const hintsTxt=Array.isArray(ans.hints)?ans.hints.join(' | '):'';
   const actorTxt=g.actor_id||'';
-  return card(`<h2>Detail game: ${esc(g.title)}</h2>
+
+  let fields = '';
+  if (g.kind === 'mcq') {
+      fields = `
+        <label>Pertanyaan (Soal)</label>
+        <input id="hg_prompt" value="${esc(ans.prompt||'')}" placeholder="Contoh: She ___ to campus every day.">
+        <label>Pilihan Jawaban (Pisahkan dengan koma)</label>
+        <input id="hg_opts" value="${esc(optsTxt)}" placeholder="go, goes, going">
+        <label>Jawaban Benar (Harus sama dengan salah satu pilihan)</label>
+        <input id="hg_ans" value="${esc(ans.answer||'')}" placeholder="goes">
+      `;
+  } else if (g.kind === 'short') {
+      fields = `
+        <label>Pertanyaan (Soal)</label>
+        <input id="hg_prompt" value="${esc(ans.prompt||'')}" placeholder="Contoh: Past tense of bring?">
+        <label>Jawaban Benar (Alternatif: pisah dengan |)</label>
+        <input id="hg_ans" value="${esc(ans.answer||'')}" placeholder="brought|bringed">
+      `;
+  } else if (g.kind === 'charades') {
+      fields = `
+        <label>Kata yang diperagakan (Hanya terlihat oleh peraga)</label>
+        <input id="hg_prompt" value="${esc(ans.prompt||'')}" placeholder="Contoh: swimming">
+        <label>Jawaban Benar (Tebakan peserta)</label>
+        <input id="hg_ans" value="${esc(ans.answer||'')}" placeholder="swimming">
+        <label>UUID Player Peraga (Ambil dari tab Pemain)</label>
+        <input id="hg_actor" value="${esc(actorTxt)}" placeholder="uuid pemain">
+      `;
+  } else if (g.kind === 'find') {
+      fields = `
+        <label>Pertanyaan Pembuka (Opsional, misal: "Cari kertas ini!")</label>
+        <input id="hg_prompt" value="${esc(ans.prompt||'')}" placeholder="Temukan aku!">
+        <label>Hint Lokasi (Pisahkan dengan |)</label>
+        <input id="hg_hints" value="${esc(hintsTxt)}" placeholder="Dekat tempat berteduh | Ada air di dekatnya">
+        <label>Jawaban Benar (Tertulis di kertas fisik)</label>
+        <input id="hg_ans" value="${esc(ans.answer||'')}" placeholder="umbrella">
+      `;
+  }
+
+  return card(`<h2>Detail game (${g.kind}): ${esc(g.title)}</h2>
     <p class="mut">Isi detail di bawah, lalu klik Simpan.</p>
-    <label>Pertanyaan (atau kata peragaan)</label>
-    <input id="hg_prompt" value="${esc(ans.prompt||'')}" placeholder="Tulis pertanyaan atau kata yang diperagakan">
-    <label>Pilihan jawaban (pisah koma, hanya pilihan ganda)</label>
-    <input id="hg_opts" value="${esc(optsTxt)}" placeholder="go, goes, going">
-    <label>Hint Find Me (pisah |)</label>
-    <input id="hg_hints" value="${esc(hintsTxt)}" placeholder="Dekat tempat berteduh | Ada air di dekatnya">
-    <label>Jawaban benar (alternatif: pisah |)</label>
-    <input id="hg_ans" value="${esc(ans.answer||'')}" placeholder="goes">
-    <label>UUID player peraga (khusus Tebak Gaya)</label>
-    <input id="hg_actor" value="${esc(actorTxt)}" placeholder="uuid pemain">
+    ${fields}
     ${settings}
     <button onclick="A.saveSingle()">Simpan</button>
     <button class="s" onclick="A.closeEdit()">Tutup</button>`);
@@ -497,7 +536,7 @@ function hostGameCard(g){
   if(st==='draft'){
     if(!hasContent)parts.push('<p class="err">⚠ Detail game belum diisi. Klik Edit untuk mengisi pertanyaan/jawaban/hint.</p>');
     parts.push(`<button onclick="A.startGame(${g.id})"${hasContent?'':' disabled'}>▶ Mulai</button>`);
-    parts.push(`<button class="s" onclick="A.editGame(${g.id})">Edit</button>`);
+    if(g.kind!=='manual') parts.push(`<button class="s" onclick="A.editGame(${g.id})">Edit</button>`);
   } else if(st==='live'){
     parts.push(`<button class="s" onclick="A.endGame(${g.id})">⏹ Selesai (hentikan game)</button>`);
     if(g.kind==='find')parts.push(`<button class="s" onclick="A.revealHint(${g.id})">Hint berikutnya (${g.hints_shown})</button>`);
