@@ -261,4 +261,101 @@ function hostNewGame(){
     <label>Jenis game</label><select id="ng_k" onchange="A.newSet('kind',this.value)">${opt([['mcq','Quiz pilihan ganda'],['short','Quiz isian singkat'],['manual','Game manual'],['charades','Tebak gaya, kata, ekspresi'],['find','Find Me (hint lokasi)'],['quiz','Quiz multi-soal']],n.kind)}</select>
     <label>Poin</label><input id="ng_pt" type="number" value="${n.points}" oninput="A.newSet('points',this.value)">
     <label>Timer dalam detik (0 = tanpa timer)</label><input id="ng_tm" type="number" value="${n.timer}" oninput="A.newSet('timer',this.value)">
-    <label><input id="ng_pa" type="checkbox"${n.party?' checked':''} onchange="A.newSet('party',this.checked)">
+    <label><input id="ng_pa" type="checkbox"${n.party?' checked':''} onchange="A.newSet('party',this.checked)"> Pakai party</label>
+    <label>Maksimal anggota party</label><input id="ng_pm" type="number" value="${n.partyMax}" oninput="A.newSet('partyMax',this.value)">
+    <label>Urutan soal (khusus quiz multi-soal)</label><select id="ng_ord" onchange="A.newSet('order',this.value)">${opt([['seq','Berurutan'],['rnd','Acak per peserta']],n.order)}</select>
+    <button onclick="A.createGame()">Simpan</button>
+    <button class="s" onclick="A.newToggle()">Batal</button>`);
+}
+function hostGameForm(){
+  if(!gpEdit)return '';
+  const g=D.games.find(x=>x.id===gpEdit);if(!g)return '';
+  if(g.kind==='quiz'){
+    return card(`<h2>Quiz: ${esc(g.title)}</h2>
+      ${D.gameQ.filter(q=>q.game_id===g.id).map((q,i)=>`<div class="row" style="padding:4px 0;border-bottom:1px solid var(--ln)">
+        <span>${i+1}. ${esc(q.question)} <span class="mut">(${q.kind}, ${q.points}p)</span></span>
+        <button class="d" onclick="A.delQuestion(${q.id})">${cf===q.id?'Yakin?':'Hapus'}</button></div>`).join('')||'<p class="mut">Belum ada pertanyaan.</p>'}
+      <h2 style="margin-top:10px">Tambah pertanyaan</h2>
+      <label>Jenis pertanyaan</label><select id="hq_k"><option value="mcq">Pilihan ganda</option><option value="short">Isian</option></select>
+      <label>Pertanyaan</label><input id="hq_q" placeholder="Tulis pertanyaan">
+      <label>Pilihan (pisah koma, hanya untuk pilihan ganda)</label><input id="hq_o" placeholder="A, B, C">
+      <label>Jawaban benar (alternatif: pisah |)</label><input id="hq_a" placeholder="A">
+      <label>Poin per pertanyaan</label><input id="hq_p" type="number" value="10">
+      <button onclick="A.addQuestion()">Tambah</button>
+      <button class="s" onclick="A.closeEdit()">Tutup</button>`);
+  }
+  const ans=D.gameAns[g.id]||{};
+  const optsTxt=Array.isArray(ans.options)?ans.options.join(', '):'';
+  const hintsTxt=Array.isArray(ans.hints)?ans.hints.join(' | '):'';
+  const actorTxt=g.actor_id||'';
+  return card(`<h2>Detail: ${esc(g.title)}</h2>
+    <label>Pertanyaan / kata peragaan (kosongkan untuk Find Me)</label><input id="hg_prompt" value="${esc(ans.prompt||'')}" placeholder="Tulis pertanyaan atau kata yang diperagakan">
+    <label>Pilihan (pisah koma, untuk pilihan ganda)</label><input id="hg_opts" value="${esc(optsTxt)}" placeholder="go, goes, going">
+    <label>Hint Find Me (pisah |)</label><input id="hg_hints" value="${esc(hintsTxt)}" placeholder="Dekat tempat berteduh | Ada air di dekatnya">
+    <label>Jawaban benar (alternatif: pisah |)</label><input id="hg_ans" value="${esc(ans.answer||'')}" placeholder="goes">
+    <label>UUID player peraga (khusus Tebak Gaya, kosongkan jika bukan)</label><input id="hg_actor" value="${esc(actorTxt)}" placeholder="uuid pemain">
+    <button onclick="A.saveSingle()">Simpan</button>
+    <button class="s" onclick="A.closeEdit()">Tutup</button>`);
+}
+function hostGameCard(g){
+  const parties=(D.parties[g.id]||[]);
+  const ready=parties.filter(p=>{const m=D.partyMembers[p.id]||[];return m.length&&m.every(x=>x.agreed)&&!p.finalized});
+  const st=g.status,parts=[];
+  parts.push(`<div class="row"><b>${esc(g.title)}</b><span>${badge(g.quest_type==='side'?'Side':'Main')} ${badge(g.kind)}${g.timer_seconds?' '+badge('timer '+g.timer_seconds+'s'):''}${st==='live'?' '+badge('live','c'):''}${st==='ended'?' '+badge('selesai'):''}</span></div>`);
+  if(st==='draft'){
+    parts.push(`<button onclick="A.startGame(${g.id})">▶ Mulai</button>`);
+    if(g.kind!=='manual')parts.push(`<button class="s" onclick="A.editGame(${g.id})">Edit</button>`);
+  } else if(st==='live'){
+    parts.push(`<button class="s" onclick="A.endGame(${g.id})">Selesai</button>`);
+    if(g.kind==='find')parts.push(`<button class="s" onclick="A.revealHint(${g.id})">Hint berikutnya (${g.hints_shown})</button>`);
+    if(g.kind==='manual'||g.kind==='charades'){
+      const players=D.players.filter(p=>!D.subs[g.id+'|'+p.id]);
+      if(players.length)parts.push(`<label>Beri poin ke</label><select id="aw${g.id}">${players.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select><button onclick="A.award(${g.id})">Beri poin</button>`);
+    }
+    if(g.party_enabled&&ready.length){
+      parts.push('<div class="mut">Party siap:</div>');
+      ready.forEach(p=>{const m=D.partyMembers[p.id]||[];
+        const names=m.map(x=>{const pp=D.players.find(y=>y.id===x.player_id);return pp?pp.name:'?'}).join(', ');
+        parts.push(`<div class="row"><span>${esc(names)}</span><button onclick="A.finalizeParty(${g.id},${p.id})">Akhiri & bagi skor</button></div>`)});
+    }
+  }
+  parts.push(`<button class="d" onclick="A.delGame(${g.id})">${cf==='g'+g.id?'Yakin?':'Hapus'}</button>`);
+  return card(parts.join(''));
+}
+function hostView(){
+  const tb=(t,l)=>`<button class="${tab===t?'':'s'}" onclick="A.tab('${t}')">${l}</button>`;let b='';
+  if(tab==='game'){
+    b=`<button onclick="A.newToggle()">${gp==='new'?'Tutup':'+ Game baru'}</button>`+hostNewGame()+hostGameForm()+
+      (D.games.map(hostGameCard).join('')||card('<p class="mut">Belum ada game.</p>'));
+  } else if(tab==='pl'){
+    b=card(`<h2>Pemain (${D.players.length})</h2><table>`+D.players.map(x=>`<tr>
+      <td style="display:flex;gap:6px;align-items:center">${avatar(x.avatar,null,32)}<span><b>${esc(x.name)}</b><div class="mut">${esc((D.priv[x.id]||{}).real_name||'')}</div><span class="mut" style="font-size:.7rem">${x.id}</span></span></td>
+      <td><input type="number" value="${x.score}" aria-label="Skor ${esc(x.name)}" onchange="A.sc('${x.id}',this.value)"></td>
+      <td><button class="d" onclick="A.del('${x.id}')">${cf===x.id?'Yakin?':'Hapus'}</button></td></tr>`).join('')+'</table>');
+  } else {
+    b=card('<h2>Kirim notifikasi</h2><input id="nm" placeholder="Pesan untuk semua player"><p id="err" class="err"></p><button onclick="A.send()">Kirim</button>')+nl();
+  }
+  return `<div class="row"><h1>Cheat</h1><button class="s" onclick="A.out()">Keluar</button></div>
+    <div>${tb('game','Game')}${tb('pl','Pemain')}${tb('nt','Notifikasi')}</div>${b}`;
+}
+function home(){
+ if(mode==='lp')return form('Masuk sebagai Player','<input id="n" placeholder="Nama player"><input id="p" type="password" inputmode="numeric" placeholder="Password">','Masuk','login');
+ if(mode==='rg')return form('Daftar Player baru','<input id="r" placeholder="Nama asli lengkap"><input id="n" placeholder="Nama player (unik)"><input id="p" inputmode="numeric" maxlength="11" placeholder="Password: 11 angka">'+avForm(),'Daftar','reg');
+ if(mode==='lh')return form('Cheat','<input id="n" type="email" placeholder="Email Host"><input id="p" type="password" placeholder="Password">','Masuk','hl');
+ if(mode==='st')return setting();if(mode==='sv')return spec();return title()}
+function render(){
+  if(me&&me.role==='player'){
+    D.games.forEach(g=>{
+      if(g.kind==='quiz'&&g.my_quiz&&!g.my_quiz.done&&!g._q){
+        sb.rpc('get_quiz_current',{p_game_id:g.id}).then(r=>{
+          if(!r.error&&r.data&&r.data.q){g._q=r.data.q;render()}
+        }).catch(()=>{});
+      }
+    });
+  }
+  $('#app').innerHTML=!me?home():me.role==='host'?hostView():playerView();
+  i18n($('#app'));
+}
+applySet();
+sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&me){me=null;mode='home';render()}});
+enter();setInterval(bump,30000);
