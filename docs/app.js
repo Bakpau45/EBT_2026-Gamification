@@ -1,8 +1,8 @@
 const C=window.EBT_CONFIG||{};
 if(!C.SUPABASE_URL||/ISI-DENGAN/.test(C.SUPABASE_URL+C.SUPABASE_ANON_KEY)){document.getElementById('app').innerHTML='<p>config.js belum diisi.</p>';throw new Error('config')}
 const sb=window.supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY);
-let lang='en',theme='light',mode='home',me=null,pv='quest',tab='game',dv=null,cf='',seen=0,rt=null,tmr=0,
-    D={players:[],notif:[],priv:{},games:[],gameAns:{},gameQ:[],subs:{},parties:{},partyMembers:{},groups:[],groupMembers:[],history:[],myVocab:[],serverNow:0,loadError:null},
+let lang='en',theme='light',mode='home',me=null,pv='quest',tab='game',dv=null,cf='',seen=0,rt=null,tmr=0,tgl=true,
+    D={players:[],notif:[],priv:{},games:[],gameAns:{},gameQ:[],subs:{},parties:{},partyMembers:{},groups:[],groupMembers:[],history:[],myVocab:[],settings:null,serverNow:0,loadError:null},
     clockOffset=0,tickHandle=null,gp='',gpEdit=null,vq='',vf='',ve=null,
     newGame={title:'',quest:'main',kind:'mcq',points:10,timer:30,useTimer:false,party:false,partyMax:3,order:'seq'};
 try{const x=JSON.parse(localStorage.getItem('ebt_set'));if(x){lang=x.lang||'en';theme=x.theme||'light'}}catch(e){}
@@ -35,10 +35,12 @@ async function loadData(){
         q.push(sb.from('party_members').select('*'));
         q.push(sb.from('groups').select('*').order('id'));
         q.push(sb.from('group_members').select('*'));
+        q.push(sb.from('settings').select('*').eq('id',1).maybeSingle());
       } else {
         q.push(sb.rpc('get_player_games'));
         q.push(sb.rpc('get_player_history'));
         q.push(sb.from('vocabularies').select('*').order('created_at',{ascending:false}));
+        q.push(sb.from('settings').select('*').eq('id',1).maybeSingle());
       }
     }
     const r=await Promise.all(q);
@@ -56,12 +58,14 @@ async function loadData(){
         D.partyMembers={}; (r[8].data||[]).forEach(m=>{ (D.partyMembers[m.party_id]=D.partyMembers[m.party_id]||[]).push(m); });
         D.groups=r[9].data||[];
         D.groupMembers=r[10].data||[];
+        D.settings=r[11].data||{winners:3,losers:5};
       } else {
         const g=r[2];
         if(g.error){ D.loadError='Gagal memuat game: '+g.error.message; D.games=[]; }
         else { D.games=g.data.games||[]; clockOffset=Date.parse(g.data.server_now)-Date.now(); }
         D.history = r[3].data || [];
         D.myVocab = r[4].data || [];
+        D.settings = r[5].data || {winners:3,losers:5};
       }
     }
   }catch(e){ D.loadError='Gagal memuat data: '+(e.message||e); }
@@ -77,6 +81,7 @@ function live(){if(rt)sb.removeChannel(rt);
     .on('postgres_changes',{event:'*',schema:'public',table:'groups'},bump)
     .on('postgres_changes',{event:'*',schema:'public',table:'group_members'},bump)
     .on('postgres_changes',{event:'*',schema:'public',table:'vocabularies'},bump)
+    .on('postgres_changes',{event:'*',schema:'public',table:'settings'},bump)
     .subscribe()}
 function bump(){clearTimeout(tmr);tmr=setTimeout(async()=>{await loadData();if(!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))render()},300)}
 async function enter(){const{data:{session}}=await sb.auth.getSession();
@@ -113,13 +118,15 @@ const A={
   if(r.error)return A.er(r.error.status===429?'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.':'Nama player atau password salah.');await enter()},
  async hl(){const r=await sb.auth.signInWithPassword({email:val('n').trim(),password:val('p')});if(r.error)return A.er('Email atau password Host salah.');
   const h=await sb.rpc('is_host');if(h.data!==true){await sb.auth.signOut();return A.er('Akun ini bukan Host.')}await enter()},
- async out(){await sb.auth.signOut();me=null;mode='home';D={players:[],notif:[],priv:{},games:[],gameAns:{},gameQ:[],subs:{},parties:{},partyMembers:{},groups:[],groupMembers:[],history:[],myVocab:[],serverNow:0,loadError:null};await loadData();render()},
+ async out(){await sb.auth.signOut();me=null;mode='home';D={players:[],notif:[],priv:{},games:[],gameAns:{},gameQ:[],subs:{},parties:{},partyMembers:{},groups:[],groupMembers:[],history:[],myVocab:[],settings:null,serverNow:0,loadError:null};await loadData();render()},
  pv(v){pv=v;if(v==='alert'&&D.notif[0])seen=D.notif[0].id;render()},ok(){seen=D.notif[0].id;render()},tab(t){tab=t;gp='';render()},
+ tgExpr(){tgl=!tgl;render()},
  
  // --- HOST ACTIONS ---
  async sc(id,v){await sb.from('players').update({score:+v||0}).eq('id',id)},
  async del(id){if(cf!==id){cf=id;return render()}await sb.rpc('host_delete_player',{p_id:id});cf='';await loadData();render()},
  async send(){const m=val('nm').trim();if(!m)return;const r=await sb.from('notifications').insert({message:m});if(r.error)return A.er(r.error.message);await loadData();render()},
+ async delNotif(id){await sb.from('notifications').delete().eq('id',id);await loadData();render()},
  newSet(k,v){newGame[k]=v}, newToggle(){gp=gp==='new'?'':'new';if(gp==='new')newGame={title:'',quest:'main',kind:'mcq',points:10,timer:30,useTimer:false,party:false,partyMax:3,order:'seq'};render()},
  async createGame(){
   const g={...newGame};
@@ -176,10 +183,16 @@ const A={
   if(r.error)return alert(r.error.message);if(r.data.error)return alert(r.data.error);
   gp=''; await loadData();render()},
  toggleManualParty(gid){gp=gp===('party_'+gid)?'':('party_'+gid);render()},
- async randTeams(){const c=+val('nt')||2;await sb.rpc('host_rand_teams',{p_count:c});await loadData();render()},
- async clearTeams(){await sb.from('players').update({team:null}).not('id','is',null);await loadData();render()},
- async assignTeam(id,v){await sb.from('players').update({team:+v||null}).eq('id',id);await loadData();render()},
- async randGroups(){const c=+val('ngr')||2;await sb.rpc('host_rand_groups',{p_count:c});await loadData();render()},
+ 
+ async randTeams(){const c=+val('nt')||2; const r=await sb.rpc('host_rand_teams',{p_count:c}); if(r.error)return alert(r.error.message); await loadData(); render();},
+ async randTeamsBal(){const c=+val('nt')||2; const r=await sb.rpc('host_rand_teams_bal',{p_count:c}); if(r.error)return alert(r.error.message); await loadData(); render();},
+ async clearTeams(){const r=await sb.from('players').update({team:null}).not('id','is',null); if(r.error)return alert(r.error.message); await loadData();render()},
+ async assignTeam(id,v){const r=await sb.from('players').update({team:+v||null}).eq('id',id); if(r.error)return alert(r.error.message); await loadData();render()},
+ async randGroups(){const c=+val('ngr')||2; const r=await sb.rpc('host_rand_groups',{p_count:c}); if(r.error)return alert(r.error.message); await loadData(); render();},
+ async randGroupsBal(){const c=+val('ngr')||2; const r=await sb.rpc('host_rand_groups_bal',{p_count:c}); if(r.error)return alert(r.error.message); await loadData(); render();},
+ async addToGroup(gid,pid){if(!pid)return; const r=await sb.from('group_members').insert({group_id:gid, player_id:pid}); if(r.error)return alert(r.error.message); await loadData(); render();},
+ async removeFromGroup(gid,pid){const r=await sb.from('group_members').delete().eq('group_id',gid).eq('player_id',pid); if(r.error)return alert(r.error.message); await loadData(); render();},
+ async saveSettings(){const w=+val('cw')||0, l=+val('cl')||0; const r=await sb.from('settings').update({winners:w, losers:l}).eq('id',1); if(r.error)return alert(r.error.message); await loadData(); render();},
 
  // --- PLAYER ACTIONS ---
  async joinQuest(id,d){await sb.rpc('join_side_quest',{p_game_id:id,p_decision:d});await loadData();render()},
@@ -302,6 +315,7 @@ function quizBody(g){
     (cur.kind==='mcq'?cur.options.map(o=>`<button class="s" onclick="A.submitQuiz(${g.id},'${esc(o).replace(/'/g,"\\'")}')">${esc(o)}</button>`).join(''):
      `<input id="qz${g.id}" placeholder="Jawaban"><button onclick="A.submitQuiz(${g.id},val('qz${g.id}'))">Kirim</button>`);
 }
+
 function playerView(){
   const i=D.players.findIndex(x=>x.id===me.id),u=D.players[i];if(!u)return card('<p class="mut">Memuat...</p>');
   const n0=D.notif[0],b=(v,l)=>`<button class="${pv===v?'':'s'}" onclick="A.pv('${v}')">${l}</button>`;
@@ -317,9 +331,37 @@ function playerView(){
   else if(pv==='vocab') content = vocabView();
   else content = q;
 
+  // Calculate status
+  const n = D.players.length;
+  const winners = D.settings ? D.settings.winners : 3;
+  const losers = D.settings ? D.settings.losers : 5;
+  
+  let statusLabel = null;
+  if (i < winners) statusLabel = 'Menang';
+  else if (i >= n - losers) statusLabel = 'Kalah';
+  else if (i === winners) statusLabel = 'Hampir menang';
+  else if (i === n - losers - 1) statusLabel = 'Hampir kalah';
+  
+  const avatarExpr = tgl && statusLabel ? MD[statusLabel] : null;
+  
+  const statusBadges = [];
+  if (i < winners) statusBadges.push('🏆'.repeat(winners - i) + ' Menang');
+  if (i >= Math.max(winners, n - losers)) statusBadges.push('💀 Kalah');
+  if (i === winners && !statusBadges.length) statusBadges.push('🤤 Hampir menang');
+  if (i === n - losers - 1 && losers > 0 && !statusBadges.some(b=>b.includes('Kalah'))) statusBadges.push('😰 Hampir kalah');
+
   return (n0&&n0.id>seen?`<div class="toast" role="status">${esc(n0.message)} <button class="s" onclick="A.ok()">Tutup</button></div>`:'')+
-    card(`<div class="row"><b>${esc(u.name)}</b><button class="s" onclick="A.out()">Keluar</button></div><div style="text-align:center">${avatar(u.avatar,null,110)}</div><div class="big">${u.score}</div><div class="mut">Peringkat ${i+1} dari ${D.players.length}</div>${u.team?`<div style="margin-top:6px"><span class="b">Tim ${u.team}</span></div>`:''}`)+
-    b('quest','Quest')+b('alert','Alert')+b('rank','Ranking')+b('hist','History')+b('vocab','My Vocab')+
+    card(`<div class="row"><b>${esc(u.name)}</b><button class="s" onclick="A.out()">Keluar</button></div>
+    <div style="text-align:center">${avatar(u.avatar, avatarExpr, 110)}<br>
+      <button class="s" onclick="A.tgExpr()">Ekspresi: ${tgl?'Status':'Utama'}</button>
+    </div>
+    <div class="big">${u.score}</div>
+    <div class="mut">Peringkat ${i+1} dari ${D.players.length}</div>
+    <div style="margin-top:6px">${statusBadges.map(b=>`<span class="b">${b}</span>`).join(' ')}</div>
+    ${u.team?`<div style="margin-top:6px"><span class="b">Tim ${u.team}</span></div>`:''}`)+
+    `<div style="display:flex;flex-wrap:wrap;gap:4px;margin:10px 0">
+      ${b('quest','Quest')}${b('alert','Alert')}${b('rank','Ranking')}${b('hist','History')}${b('vocab','My Vocab')}
+    </div>`+
     content;
 }
 
@@ -436,44 +478,56 @@ function hostGameCard(g){
 }
 
 function hostTeamsView(){
-  let t={};
-  D.players.forEach(p=>{
-    const tm = p.team||0;
-    if(!t[tm]) t[tm]=[];
+  let t = {};
+  D.players.forEach(p => {
+    const tm = p.team || 0;
+    if(!t[tm]) t[tm] = [];
     t[tm].push(p);
   });
-  let h = `<h2>Pembagian Tim</h2><p class="mut">Tim terlihat oleh peserta (muncul di profil mereka).</p>
+  let h = `<h2>Pembagian Tim</h2><p class="mut">Tim terlihat oleh peserta.</p>
     <label>Jumlah tim</label><input id="nt" type="number" value="2">
     <button onclick="A.randTeams()">Acak Tim</button>
+    <button onclick="A.randTeamsBal()">Acak Tim (Gender Seimbang)</button>
     <button class="s" onclick="A.clearTeams()">Hapus Tim</button>`;
-  let list='';
-  Object.keys(t).sort((a,b)=>a-b).forEach(k=>{
-    if(k==='0')return;
-    list+=`<div class="card"><h3>Tim ${k}</h3>`+t[k].map(p=>`
+  let list = '';
+  Object.keys(t).sort((a,b)=>a-b).forEach(k => {
+    if(k==='0') return;
+    list += `<div class="card"><h3>Tim ${k}</h3>` + t[k].map(p => `
       <div class="row"><span>${esc(p.name)}</span>
       <select onchange="A.assignTeam('${p.id}', this.value)">
         <option value="0">Tanpa Tim</option>
         ${Array.from({length:10},(_,i)=>i+1).map(i=>`<option value="${i}"${p.team===i?' selected':''}>Tim ${i}</option>`).join('')}
-      </select></div>`).join('')+`</div>`;
+      </select></div>`).join('') + `</div>`;
   });
-  if(t['0']&&t['0'].length){
-    list+=`<div class="card"><h3>Tanpa Tim</h3>`+t['0'].map(p=>`
+  if(t['0'] && t['0'].length){
+    list += `<div class="card"><h3>Tanpa Tim</h3>` + t['0'].map(p => `
       <div class="row"><span>${esc(p.name)}</span>
       <select onchange="A.assignTeam('${p.id}', this.value)">
         <option value="0">Tanpa Tim</option>
         ${Array.from({length:10},(_,i)=>i+1).map(i=>`<option value="${i}"${p.team===i?' selected':''}>Tim ${i}</option>`).join('')}
-      </select></div>`).join('')+`</div>`;
+      </select></div>`).join('') + `</div>`;
   }
   return card(h) + list;
 }
 function hostGroupsView(){
-  let h=`<h2>Pembagian Grup</h2><p class="mut">Grup TIDAK terlihat oleh peserta. Untuk kegiatan besar.</p>
+  let h = `<h2>Pembagian Grup</h2><p class="mut">Grup TIDAK terlihat oleh peserta.</p>
     <label>Jumlah grup</label><input id="ngr" type="number" value="2">
-    <button onclick="A.randGroups()">Acak Grup</button>`;
-  let list='';
-  D.groups.forEach(g=>{
-    const members=D.groupMembers.filter(m=>m.group_id===g.id).map(m=>D.players.find(p=>p.id===m.player_id)).filter(Boolean);
-    list+=`<div class="card"><h3>${esc(g.name)}</h3>`+members.map(p=>`<div>${esc(p.name)}</div>`).join('')+`</div>`;
+    <button onclick="A.randGroups()">Acak Grup</button>
+    <button onclick="A.randGroupsBal()">Acak Grup (Gender Seimbang)</button>`;
+  let list = '';
+  D.groups.forEach(g => {
+    const members = D.groupMembers.filter(m=>m.group_id===g.id).map(m=>D.players.find(p=>p.id===m.player_id)).filter(Boolean);
+    const nonMembers = D.players.filter(p => !D.groupMembers.some(m => m.player_id === p.id)); 
+    list += `<div class="card">
+      <h3>${esc(g.name)}</h3>
+      ${members.map(p=>`<div class="row"><span>${esc(p.name)}</span><button class="s" style="padding:4px 8px;font-size:0.8rem" onclick="A.removeFromGroup(${g.id}, '${p.id}')">Hapus</button></div>`).join('')}
+      ${nonMembers.length ? `<div class="row" style="margin-top:8px">
+        <select id="add_g_${g.id}">
+          ${nonMembers.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}
+        </select>
+        <button onclick="A.addToGroup(${g.id}, val('add_g_${g.id}'))">Tambah</button>
+      </div>` : ''}
+    </div>`;
   });
   return card(h) + list;
 }
@@ -492,11 +546,22 @@ function hostView(){
     b=hostTeamsView();
   } else if(tab==='grp'){
     b=hostGroupsView();
-  } else {
-    b=card('<h2>Kirim notifikasi</h2><input id="nm" placeholder="Pesan untuk semua player"><p id="err" class="err"></p><button onclick="A.send()">Kirim</button>')+nl();
+  } else if(tab==='cfg'){
+    b = card(`<h2>Pengaturan Pemenang & Kalah</h2>
+      <label>Jumlah Pemenang (Hadiah)</label>
+      <input id="cw" type="number" value="${D.settings?D.settings.winners:3}">
+      <label>Jumlah Kalah (Hukuman)</label>
+      <input id="cl" type="number" value="${D.settings?D.settings.losers:5}">
+      <button onclick="A.saveSettings()">Simpan</button>
+    `);
+  } else if(tab==='nt'){
+    const nt = D.notif.map(n=>`<div class="row" style="padding:4px 0;border-bottom:1px solid var(--ln)"><span>${esc(n.message)}</span><button class="d" onclick="A.delNotif(${n.id})">Hapus</button></div>`).join('');
+    b = card('<h2>Kirim notifikasi</h2><input id="nm" placeholder="Pesan untuk semua player"><p id="err" class="err"></p><button onclick="A.send()">Kirim</button>') + card('<h2>Riwayat</h2>' + (nt || '<p class="mut">Belum ada notifikasi.</p>'));
   }
   return `<div class="row"><h1>Cheat (Host)</h1><button class="s" onclick="A.out()">Keluar</button></div>
-    <div>${tb('game','Game')}${tb('pl','Pemain')}${tb('team','Tim')}${tb('grp','Grup')}${tb('nt','Notifikasi')}</div>${b}`;
+    <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px">
+      ${tb('game','Game')}${tb('pl','Pemain')}${tb('team','Tim')}${tb('grp','Grup')}${tb('cfg','Hadiah')}${tb('nt','Notifikasi')}
+    </div>${b}`;
 }
 function home(){
  if(mode==='lp')return form('Masuk sebagai Player','<input id="n" placeholder="Nama player"><input id="p" type="password" inputmode="numeric" placeholder="Password">','Masuk','login');
