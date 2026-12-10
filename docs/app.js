@@ -233,7 +233,6 @@ const getStatusBadge=(i, n) => {
   const al = D.settings ? D.settings.almost_losers : 1;
   const l = D.settings ? D.settings.losers : 5;
   
-  // Perbaikan Logika: Prioritaskan Menang dan Kalah agar tidak tumpang tindih
   if(i < w) return `<span class="b">🏆 Menang</span>`;
   if(i >= n - l) return `<span class="b" style="background:#333;color:#fff">💀 Kalah</span>`;
   if(i < w + aw) return `<span class="b" style="background:var(--pool);color:var(--on)">🤤 Hampir Menang</span>`;
@@ -372,22 +371,22 @@ function playerView(){
 
   return (n0&&n0.id>seen?`<div class="toast" role="status">${esc(n0.message)} <button class="s" onclick="A.ok()">Tutup</button></div>`:'')+
     card(`
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
         <button class="s" style="margin:0; padding:4px 10px; font-size:0.8rem;" onclick="A.out()">Log out</button>
         <div style="text-align:right;">
           <div style="font-weight:bold; font-size:1.25rem; line-height:1;">#${i+1}</div>
           <div class="mut" style="font-size:0.85rem; margin-top:2px;">poin: ${u.score}</div>
         </div>
       </div>
-      <div style="display:flex; align-items:center; gap:16px;">
-        <div style="display:flex; flex-direction:column; align-items:center; gap:6px;">
-          ${avatar(u.avatar, avatarExpr, 80)}
+      <div style="display:flex; align-items:flex-start; gap:14px;">
+        <div style="display:flex; flex-direction:column; align-items:center; gap:4px; flex-shrink:0;">
+          ${avatar(u.avatar, avatarExpr, 96)}
           <button class="s" style="margin:0; padding:2px 8px; font-size:0.7rem; white-space:nowrap; border-radius:12px;" onclick="A.tgExpr()">
             Ekspresi: ${tgl ? 'Status' : 'Awal'}
           </button>
         </div>
-        <div style="display:flex; flex-direction:column; justify-content:center; gap:6px; flex:1;">
-          <div style="font-weight:bold; font-size:1.25rem; line-height:1;">${esc(u.name)}</div>
+        <div style="display:flex; flex-direction:column; gap:6px; flex:1; padding-top: 6px;">
+          <div style="font-weight:bold; font-size:1.35rem; line-height:1;">${esc(u.name)}</div>
           <div>${getStatusBadge(i, n)}</div>
           ${u.team ? `<div><span class="b">Tim ${u.team}</span></div>` : ''}
         </div>
