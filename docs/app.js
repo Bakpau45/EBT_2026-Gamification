@@ -371,14 +371,26 @@ function playerView(){
   const avatarExpr = tgl && statusLabel ? MD[statusLabel] : null;
 
   return (n0&&n0.id>seen?`<div class="toast" role="status">${esc(n0.message)} <button class="s" onclick="A.ok()">Tutup</button></div>`:'')+
-    card(`<div class="row"><b>${esc(u.name)}</b><button class="s" onclick="A.out()">Keluar</button></div>
-    <div style="text-align:center">${avatar(u.avatar, avatarExpr, 110)}<br>
-      <button class="s" onclick="A.tgExpr()">Ekspresi: ${tgl?'Status':'Utama'}</button>
-    </div>
-    <div class="big">${u.score}</div>
-    <div class="mut">Peringkat ${i+1} dari ${D.players.length}</div>
-    <div style="margin-top:6px">${getStatusBadge(i, D.players.length)}</div>
-    ${u.team?`<div style="margin-top:6px"><span class="b">Tim ${u.team}</span></div>`:''}`)+
+    card(`
+      <div class="row" style="margin-bottom: 8px;">
+        <button class="s" onclick="A.out()">Log out</button>
+        <div style="text-align:right">
+          <div style="font-weight:bold;font-size:1.2rem;line-height:1;">#${i+1}</div>
+          <div class="mut">poin: ${u.score}</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:12px; align-items:center;">
+        <div style="text-align:center;">
+          ${avatar(u.avatar, avatarExpr, 80)}
+          <button class="s" style="margin-top:4px; padding:2px 6px; font-size:0.7rem;" onclick="A.tgExpr()">Ubah Ekspresi</button>
+        </div>
+        <div style="flex:1;">
+          <div style="font-weight:bold; font-size:1.1rem; margin-bottom:4px;">${esc(u.name)}</div>
+          <div>${getStatusBadge(i, n)}</div>
+          ${u.team?`<div style="margin-top:4px"><span class="b">Tim ${u.team}</span></div>`:''}
+        </div>
+      </div>
+    `)+
     `<div style="display:flex;flex-wrap:wrap;gap:4px;margin:10px 0">
       ${b('quest','Quest')}${b('alert','Alert')}${b('rank','Ranking')}${b('hist','History')}${b('vocab','My Vocab')}
     </div>`+
